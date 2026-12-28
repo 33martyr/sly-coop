@@ -33,6 +33,14 @@ jobs:
           name: sly2-open-coop-standalone-windows
           path: build/Release/sly2-open-coop.exe
           if-no-files-found: error
+      - name: Upload Windows GUI launcher
+        if: runner.os == 'Windows'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: sly-coop-launcher-windows-preview
+          path: build/Release/sly-coop-launcher.exe
+          if-no-files-found: error
+
       - name: Upload Linux standalone build
         if: runner.os == 'Linux'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2

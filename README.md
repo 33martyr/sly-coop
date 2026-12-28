@@ -10,6 +10,10 @@ The current local native candidate targets SafeHouse 0.5.469. See [R13b status a
 
 The project implements a new networking and game-state foundation. It is not a source-code release of Bandwidth of Thieves, does not speak its proprietary wire protocol, and does not connect to its public lobbies. Game integration must be validated against a compatible local game installation before claiming playable co-op. The standalone command-line demo exercises the network and state protocol without the game. Verified on Windows x64: four automated tests passed, including a real host and two guests running as separate processes; the transport test also validates all eight seats. The optional source-level presence adapters for SafeHouse v0.1.94 and v0.5.469 draw teammate markers, not remotely controlled in-game actors. Both patched native game translation units compiled against their pinned upstream headers on Windows. The 0.5.469 presence build was also fully linked and launched two connected game instances in Paris (headless and rendered OpenGL); actual marker visibility and complete playable multiplayer remain unverified. See [v0.1.94](docs/safehouse-integration.md) and [v0.5.469](docs/safehouse-integration-v05469.md).
 
+## Native Windows launcher preview
+
+The original [Windows launcher](launcher/README.md) provides room configuration, local launch and dry-run validation of the separately built native candidate. Sly 3 is listed but disabled. The CI builds the GUI separately; it does not contain game code or assets.
+
 ## Build
 
 Use a C++20 compiler and CMake (3.20+). Python 3.8+ is used only for the process-level automated test.
