@@ -23,6 +23,7 @@ template<class Motor> inline void step(Motor& motor,SW* sw){
     if(static const char* t=std::getenv("S2COOP_TESTSHOP");t){static int n=0;if(++n==std::atoi(t))SetShopPage(0);}   // tests
     if(static const bool d=std::getenv("S2COOP_DUALDUMP")!=nullptr;d){static int n=0;if(++n==500)dump(dynamic_cast<ALO*>(sw?PloPoCurrent(sw):nullptr));}   // tests
     const LO* me=sw?PloPoCurrent(sw):nullptr;g_fDualCanes=OpenDualOn()&&me&&me->Cid()==0x35&&IdefPcCharPuppet()<0;
+    grip(dynamic_cast<ALO*>(const_cast<LO*>(me&&me->Cid()==0x35?me:nullptr)),g_fDualCanes);
     static int told=-1;const int now=g_fDualCanes;if(now==told)return;told=now;std::fprintf(stderr,"[Dual] canes %s\n",now?"on":"off");auto a=motor.local_appearance();a.outfit=now?1:0;motor.set_local_appearance(a);   // friends see the second cane
 }
 }

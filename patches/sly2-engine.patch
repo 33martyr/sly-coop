@@ -314,6 +314,25 @@
 -            if (!FTargetGuard(plo, paloPlayer)) continue;
 +        for (LO* plo : AploTargets(psw, paloPlayer))
 +        {
+@@ -826,0 +835,12 @@
++    if (iact < 0 && ibtn == 0 && g_psw)   // (co-op) one without a blow of its own shoves what is before it
++    {
++        static float s_tShove = -10.0f;
++        if (g_clock.t >= s_tShove && g_clock.t - s_tShove < 0.5f) return;
++        s_tShove = g_clock.t;
++        STEP* pstepMe = PstepFromLo(paloPlayer);
++        s_atk = ATK{};
++        s_atk.serial = g_psw->serial;
++        s_atk.rad = pstepMe ? RadStepHeading(pstepMe) : 0.0f;
++        HitGuardsNear(g_psw, paloPlayer, PosAloCenter(paloPlayer) + glm::vec3(std::cos(s_atk.rad), std::sin(s_atk.rad), 0.0f) * 110.0f, 60.0f, &s_tShove, 2, -10, 0);
++        return;
++    }
+@@ -843 +863,4 @@
+-    if (!FPcPuppetPlay(a.oidAnim, false)) { s_atk.iact = -1; return; }
++    const bool fPlays = FPcPuppetPlay(a.oidAnim, false);
++    if (ibtn == 0 && (!fPlays || a.awin.empty()))   // (co-op) an attack with no strike of its own (or only shots): a shove at whoever stands close
++        HitGuardsNear(g_psw, paloPlayer, PosAloCenter(paloPlayer) + glm::vec3(std::cos(s_atk.rad), std::sin(s_atk.rad), 0.0f) * 110.0f, 60.0f, &s_atk, 2, -10, 0);
++    if (!fPlays) { s_atk.iact = -1; return; }
 --- a/Sly2-Release/pcloader.cpp
 +++ b/Sly2-Release/pcloader.cpp
 @@ -412,0 +413 @@
@@ -1085,7 +1104,7 @@
 +    if (g_fDualCanes && FDualGround(p) && (p->mode == -1 || p->mode >= 0xC)) { DualButtons(p); return; }   // (co-op)
 @@ -2645,0 +2851 @@
 +    UpdateDual(p);   // (co-op)
-@@ -2954,0 +3161,26 @@
+@@ -2954,0 +3161,35 @@
 +
 +// (co-op) nobody can hit the user during the spin and the torpedo
 +bool OpenDualSafe(const ACTOR* pa) { return (s_dual.kind == DM_Spin || s_dual.kind == DM_Torpedo) && pa && pa == s_dual.p; }
@@ -1102,16 +1121,25 @@
 +    s_dual.aploHit.push_back(ploVictim);
 +    return s_dual.force ? s_dual.force : s_dual.kind == DM_Swing ? 1 : 2;
 +}
-+// (co-op) for the pose: 0 as the game has it, 1 mirrored, 2 the torpedo (t its time); fRun: both canes carried alike
-+int OpenDualPoseKind(float* pt, bool* pfRun)
++// (co-op) for the pose: which of coop-shared/dual_moves.hpp's moves runs, and its time
++int OpenDualPoseKind(float* pt)
 +{
 +    *pt = g_clock.t - s_dual.tMove;
 +    const SLY* p = PslyGlobal();
-+    *pfRun = g_fDualCanes && p && p->mode == -1 && (p->state == 1 || p->state == 12) && s_dual.kind == DM_None;
 +    if (!g_fDualCanes || !p) return 0;
-+    return s_dual.kind == DM_Torpedo ? 2 : s_dual.kind != DM_None && s_dual.fMirror ? 1 : 0;
++    switch (s_dual.p == p ? s_dual.kind : int(DM_None))
++    {
++    case DM_Torpedo: return 2;
++    case DM_Swing: return s_dual.count % 3 == 0 ? 8 : s_dual.count % 3 == 1 ? 6 : 7;   // right, left, both across
++    case DM_Power: return s_dual.fMirror ? 10 : 9;                                      // both down, then both up
++    case DM_Spin: return 11;
++    case DM_Roll: return 0;
++    default: break;
++    }
++    if (p->mode != -1 || p->pasegaAbility) return 0;
++    return p->state == 0 ? 3 : p->state == 1 || p->state == 12 ? 4 : p->state == 5 ? 5 : 0;
 +}
-+bool OpenDualLeft() { return g_fDualCanes && s_dual.fMirror && g_clock.t - s_dual.tMove < 1.0f; }   // (co-op) the last blow was the left hand's
++bool OpenDualLeft() { return g_fDualCanes && s_dual.kind == DM_Swing && s_dual.count % 3 == 2; }   // (co-op) the last blow was the left hand's
 --- a/Sly2-Release/so.cpp
 +++ b/Sly2-Release/so.cpp
 @@ -1227,0 +1228 @@
@@ -1137,8 +1165,12 @@
 +    slycoop::jobs12::events.job_event(s_psw,p,slycoop::jobs12::NativeEvents::Event::completed);
 --- a/Sly2-Release/trail.cpp
 +++ b/Sly2-Release/trail.cpp
-@@ -220,0 +221 @@
+@@ -19,0 +20 @@
++bool OpenDualTrailMat(ALO* p, glm::mat4* m);   // (co-op) coop-shared/dual_pose.hpp
+@@ -90,0 +92 @@
++    OpenDualTrailMat(p, &f.mat);   // (co-op) dual_pose.hpp
+@@ -220,0 +223 @@
 +glm::mat4 OpenDualTrail(const ALO* palo);   // (co-op) dual_pose.hpp: the left cane's trail on its side
-@@ -228 +229 @@
+@@ -228 +231 @@
 -        sgs.amatGlob[i] = glm::mat4(1.0f);
 +        sgs.amatGlob[i] = OpenDualTrail(palo);

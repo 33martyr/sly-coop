@@ -13,7 +13,8 @@ It adds co-op to [SafeHouse](https://github.com/FridiNaTor1/SafeHouse). **You ne
 - See each other move, with names, your own colours and ten outfits
 - Shared guards, knockouts, pickpocketing, coins, crates and thrown bombs
 - Missions together; help a friend up when they fall
-- Play as Sly, Bentley or Murray, and as Carmelita in Sly 2
+- Play as Sly, Bentley, Murray, Carmelita, or one of many guards and bosses, each with their own colours
+- Your co-op progress is kept when you close the game
 - PvP that the host can switch off, and Cops and Robbers with a jail and a key
 - Object builder: place, resize and light things for everyone to see
 - Chat, room codes, and a host who can remove or ban players

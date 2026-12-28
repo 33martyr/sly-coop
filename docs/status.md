@@ -1,8 +1,9 @@
-# What works and what is missing (R23)
+# What works and what is missing (R24)
 
 Everything in the [README](../README.md) works with two or three games on one PC, checked by automatic tests for both games.
 
-In the code, coming in R24:
+New in R24:
+- Sly 2: the dual canes have their own animations: standing, running, right, left and crossed swings, strong blows with both canes, and the spin. The left hand now closes round its cane. Jumping, falling, rolling and climbing still use the game's own poses.
 - Both games: friends no longer blink while they move (new in R23).
 - Co-op progress is kept: coins, purchases, finished missions and the map. A mission left half-way starts again. Sly 3's free roam starts complete and keeps nothing.
 - Play as guards and bosses: 22 in Sly 2; 26 and Carmelita in Sly 3. Friends see them, with their colours, and feel their blows. Some names of Sly 3's guards are only descriptions. Four of its models are left out because they do not show properly.

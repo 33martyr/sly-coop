@@ -309,7 +309,7 @@ public:
                 local[0]=glm::vec4(sgn*sc,0.0f,0.0f,0.0f);
                 local[1]=glm::vec4(0.0f,sc,0.0f,0.0f);
                 local[2]=glm::vec4(0.0f,0.0f,sgn*sc,0.0f);
-                local[3]=glm::vec4(sgn*localX*sc,flipLeft?12.87f:-12.87f,-4.95f,1.0f);
+                local[3]=glm::vec4(sgn*localX*sc,-12.87f,flipLeft?4.95f:-4.95f,1.0f);
                 const glm::mat4 caneMat=handMat*local;
                 e.posBounds=glm::vec3(caneMat[3]);
                 e.sBoundsRadius=std::max(100.0f,gs->sRadius);
@@ -437,7 +437,7 @@ public:
                             e.amatGlob.resize(ng,glm::mat4(1.0f));e.aamatBone.resize(ng);e.afVisible.assign(ng,1);e.fBounds=true;
                             glm::mat4 lc(1.0f);const float sc=0.62f,sgn=flipLeft?-1.0f:1.0f;
                             lc[0]=glm::vec4(sgn*sc,0.0f,0.0f,0.0f);lc[1]=glm::vec4(0.0f,sc,0.0f,0.0f);lc[2]=glm::vec4(0.0f,0.0f,sgn*sc,0.0f);
-                            lc[3]=glm::vec4(sgn*localX*sc,flipLeft?12.87f:-12.87f,-4.95f,1.0f);
+                            lc[3]=glm::vec4(sgn*localX*sc,-12.87f,flipLeft?4.95f:-4.95f,1.0f);
                             const glm::mat4 cm=handMat*lc;e.posBounds=glm::vec3(cm[3]);e.sBoundsRadius=std::max(100.0f,gs->sRadius);e.sMRD=100000.0f;
                             for(std::size_t k=0;k<ng;++k){const auto& g=gs->aglob[k];e.amatGlob[k]=cm*(g.fMatrix?g.dmat:glm::mat4(1.0f));}
                             dualCaneEntries_.push_back(std::move(e));OpenAvatarBindOidSlot(synOid,localSlot,317);
