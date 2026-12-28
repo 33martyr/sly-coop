@@ -21,7 +21,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Configure C++20 standalone build with tests
-        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON -DSLYCOOP_REQUIRE_ALL_TESTS=ON
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON -DSLYCOOP_REQUIRE_ALL_TESTS=ON -DSLYCOOP_BUILD_LAUNCHER=OFF
       - name: Compile
         run: cmake --build build --config Release --parallel 2
       - name: Test
@@ -33,14 +33,6 @@ jobs:
           name: sly2-open-coop-standalone-windows
           path: build/Release/sly2-open-coop.exe
           if-no-files-found: error
-      - name: Upload Windows GUI launcher
-        if: runner.os == 'Windows'
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with:
-          name: sly-coop-launcher-windows-preview
-          path: build/Release/sly-coop-launcher.exe
-          if-no-files-found: error
-
       - name: Upload Linux standalone build
         if: runner.os == 'Linux'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -48,9 +40,51 @@ jobs:
           name: sly2-open-coop-standalone-linux
           path: build/sly2-open-coop
           if-no-files-found: error
+  launcher:
+    name: Windows launcher (pinned LLVM-MinGW)
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - name: Fetch source
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Fetch verified portable compiler
+        shell: pwsh
+        run: |
+          $uri = 'https://github.com/mstorsjo/llvm-mingw/releases/download/20260616/llvm-mingw-20260616-ucrt-x86_64.zip'
+          $archive = Join-Path $env:RUNNER_TEMP 'llvm-mingw-20260616.zip'
+          $dest = Join-Path $env:RUNNER_TEMP 'sly-launcher-toolchain'
+          curl.exe --fail --location --retry 3 --silent --show-error --output $archive $uri
+          if ($LASTEXITCODE -ne 0) { throw 'Compiler download failed' }
+          if ((Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash -ne 'B9B68A4D276E16FA25802AABA458E4638F64B3884C290AACCDC2D87083B6CA35') { throw 'Compiler checksum mismatch' }
+          Expand-Archive -LiteralPath $archive -DestinationPath $dest
+          $clang = Get-ChildItem -LiteralPath $dest -Recurse -Filter x86_64-w64-mingw32-clang++.exe -File | Select-Object -First 1
+          if (!$clang) { throw 'Compiler executable missing' }
+          "SLY_LLVM_BIN=$($clang.DirectoryName)" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+      - name: Compile and test launcher
+        shell: pwsh
+        run: |
+          Set-Location launcher
+          $rc = Join-Path $env:SLY_LLVM_BIN 'llvm-rc.exe'
+          $cc = Join-Path $env:SLY_LLVM_BIN 'x86_64-w64-mingw32-clang++.exe'
+          & $rc /fo launcher.res launcher.rc
+          if ($LASTEXITCODE) { throw 'Resources failed' }
+          & $cc -std=c++20 -O2 -Wall -Wextra -Wpedantic -Werror -static -municode -mwindows -D_WIN32_WINNT=0x0A00 launcher.cpp launcher.res -o 'sly-coop-launcher.exe' -lcomctl32 -lshell32 -lole32 -luuid -lgdi32 -luser32
+          if ($LASTEXITCODE) { throw 'Launcher compile failed' }
+          & $cc -std=c++20 -O2 -Wall -Wextra -Wpedantic -static -municode -D_WIN32_WINNT=0x0A00 tests.cpp -o launcher-tests.exe -lshell32 -lole32 -luuid
+          if ($LASTEXITCODE) { throw 'Launcher tests compile failed' }
+          & .\launcher-tests.exe
+          if ($LASTEXITCODE) { throw 'Launcher tests failed' }
+      - name: Upload Windows GUI launcher
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: sly-coop-launcher-windows-preview
+          path: launcher/sly-coop-launcher.exe
+          if-no-files-found: error
   release:
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
-    needs: verify
+    needs: [verify, launcher]
     runs-on: windows-latest
     permissions:
       contents: write
@@ -62,7 +96,7 @@ jobs:
           persist-credentials: false
       - name: Build and test release
         run: |
-          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON -DSLYCOOP_REQUIRE_ALL_TESTS=ON
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON -DSLYCOOP_REQUIRE_ALL_TESTS=ON -DSLYCOOP_BUILD_LAUNCHER=OFF
           cmake --build build --config Release --parallel 2
           ctest --test-dir build -C Release --output-on-failure --no-tests=error
       - name: Package independent build and sources
