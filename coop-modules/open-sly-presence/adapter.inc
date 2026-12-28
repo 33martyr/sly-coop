@@ -22,6 +22,7 @@ void OpenAvatarBindOidSlot(int oid, int slot, int sourceOid);
 int OpenAvatarClassifyLocalSurface(const std::vector<uint8_t>& rgba, int dx, int dy);
 #include <charconv>
 #include <cstdlib>
+#include "coop-shared/smooth_stage.hpp"
 #include <string_view>
 
 namespace open_sly_presence {
@@ -45,7 +46,7 @@ class Session {
             if(id>=seen.size() || seen[id] || (self && m.peer==*self) ||
                 !std::isfinite(m.pose.x) || !std::isfinite(m.pose.y) || !std::isfinite(m.pose.z) ||
                 !std::isfinite(m.pose.yaw_radians)) continue;
-            seen[id]=true;markers[count++]=m;
+            seen[id]=true;auto shown=m;const auto& off=slycoop::smooth::lag[id];shown.pose.x+=off[0];shown.pose.y+=off[1];shown.pose.z+=off[2];markers[count++]=shown;
         }
         return count;
     }
@@ -284,6 +285,7 @@ public:
             if(motor_)for(auto& v:heroes_.capture(world,scene,alos,*motor_)){
                 std::erase_if(samples,[&](const auto& q){return q.source.slot==v.source.slot;});samples.push_back(std::move(v));
             }
+            slycoop::smooth::show(samples);
             puppet_.update(world,scene,alos,ctx,samples);
             OpenAvatarClearCustom();
             dualCaneEntries_.clear();

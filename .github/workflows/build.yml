@@ -101,4 +101,4 @@ jobs:
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" out/*.zip out/SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --verify-tag --prerelease --title "Sly Co-op R22 (Sly 2 and Sly 3)" --notes-file release/NOTES.md
+        run: gh release create "$GITHUB_REF_NAME" out/*.zip out/SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --verify-tag --prerelease --title "Sly Co-op R23 (Sly 2 and Sly 3)" --notes-file release/NOTES.md

@@ -140,7 +140,7 @@ void paint(Graphics& g){
     }
     g.DrawLine(&ln,15.f,h-204,side-15,h-204);
     {const RectF r(8,h-90,side-16,48);if(hover==Quit||focus==Quit)box(g,r,10,C(12,20,40));icon(g,0xE7E8,RectF(20,h-90,28,48),17,Soft);text(g,L"Quit",RectF(58,h-90,120,48),15,Soft);hot(Quit,r);}
-    text(g,L"R22",RectF(21,h-34,60,20),12,Dim);
+    text(g,L"R23",RectF(21,h-34,60,20),12,Dim);
     const float x=side+48,rx=w-48-340;
     if(page==Page::play||page==Page::host||page==Page::join){
         const bool ready=!busy;
@@ -183,7 +183,7 @@ void paint(Graphics& g){
         {   // the debug menu
             const RectF r(x,108,w-x-48,58);box(g,r,8,hover==Debug&&can?C(18,30,58):C(9,15,32),Line);const RectF t(x+16,125,44,24);box(g,t,12,debugOn?C(40,130,88):C(30,40,66),debugOn?C(70,170,120):Line);SolidBrush k(Ink);g.FillEllipse(&k,debugOn?t.X+23:t.X+3,t.Y+3,18.f,18.f);
             if(focus==Debug){Pen q(Gold,1.5f);g.DrawRectangle(&q,t.X-3,t.Y-3,50.f,30.f);}
-            text(g,L"Debug menu",RectF(x+76,113,300,24),15,Ink,FontStyleBold);text(g,L"F1 opens it in the game. Its cheats and map changes affect your game only, so friends may see things differently.",RectF(x+76,136,w-x-48-92,22),13,Soft);if(can)hot(Debug,r);
+            text(g,L"Debug menu",RectF(x+76,113,300,24),15,Ink,FontStyleBold);text(g,L"F10 opens it in the game (F1 is a free camera). Its cheats and map changes affect your game only, so friends may see things differently.",RectF(x+76,136,w-x-48-92,22),13,Soft);if(can)hot(Debug,r);
         }
         const auto& o=options();const float cw=(w-x-48-24)/2,row=std::min(46.f,(h-178-20)/9);
         for(std::size_t i=0;i<o.size()&&i<shown.size();++i){
@@ -243,7 +243,7 @@ void run(bool dry){
         if(dry){d->r={true,0,{}};if(PostMessageW(to,MsgDone,0,LPARAM(d.get())))d.release();return;}
         const Profile profile(*p.plan);if(!profile.error().empty())return stop(profile.error());
         p.plan->folder=profile.path();p.plan->arguments.push_back(L"--user-dir");p.plan->arguments.push_back(profile.path().native());
-        std::ofstream file(profile.path()/L"coop.log",std::ios::binary);file<<"Sly Co-op R22, "<<(s.game==Game::three?"Sly 3":"Sly 2")<<'\n';
+        std::ofstream file(profile.path()/L"coop.log",std::ios::binary);file<<"Sly Co-op R23, "<<(s.game==Game::three?"Sly 3":"Sly 2")<<'\n';
         // The game prints a lot: keep what helps, and never let the window fall behind.
         auto keep=[&](const std::string& t){
             if(t.starts_with("[Share] guard "))return;

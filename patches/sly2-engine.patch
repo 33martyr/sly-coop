@@ -99,7 +99,11 @@
 +#include "native-room-ui-v05469/native.hpp"
 +#include "native-room-ui-v05469/room_controller.hpp"
 +#include "native-room-ui-v05469/room_ui_hooks.hpp"
-@@ -577 +586,23 @@
+@@ -131,0 +141,3 @@
++void OpenDualPose();       // (co-op) coop-shared/dual_pose.hpp: the canes' poses, for the picture only
++void OpenDualPoseBack();
++static void UpdateScenePosed(SCENE& scene, const std::vector<ALO*>& apalo, const SW* psw) { OpenDualPose(); UpdateSceneFromSw(scene, apalo, psw); OpenDualPoseBack(); }
+@@ -577 +589,23 @@
 -    open_sly_presence::Session openPresence;
 +    if (!open_sly_combined::allow()) return 2;
 +    slycoop::motor05469::Runtime openMotor(true); // configured room uses the same UI controller
@@ -124,41 +128,50 @@
 +    }
 +    slycoop::roomui05469::hooks::ScopedBind openRoomUiBind(&openRoomUi);
 +    open_sly_presence::Session openPresence(&openMotor);
-@@ -764,0 +796,4 @@
+@@ -764,0 +799,4 @@
 +        openMotor.pump(); // one Bus owner, even when accumulator has zero sim steps
 +        openRoomCtrl.tick(openRoomUi.panel(), openMotor, slycoop::bus05469::steady_ms());
 +        openPresence.puppetPrune(psw.get());
 +        {static const bool off=std::getenv("S2COOP_TEST_PVP_OFF")!=nullptr;slycoop::body::name_tags=!openRoomUi.panel().model().room()||openRoomUi.panel().model().enabled(slycoop::lobby05469::Option::name_tags);slycoop::fight::pvp=!off&&openRoomUi.panel().model().enabled(slycoop::lobby05469::Option::pvp);}
-@@ -788,0 +824,2 @@
+@@ -788,0 +827,2 @@
 +        openMotor.pump(); // heartbeat before menu/debug/cutscene early returns
 +        slycoop::esc05469::before_step(psw.get());
-@@ -810,0 +848,2 @@
+@@ -810,0 +851,2 @@
 +            openMotor.mission_before_world();
 +        openPresence.puppetRetireWorld(psw.get()); // detach before engine destroys old SW
-@@ -869,0 +909 @@
+@@ -869,0 +912 @@
 +        openShare.pad();
-@@ -874,0 +915 @@
+@@ -874,0 +918 @@
 +            slycoop::esc05469::pump(slycoop::esc05469::PumpPoint::debug_return);
-@@ -1701,0 +1743,6 @@
+@@ -1701,0 +1746,6 @@
 +        openMotor.step(psw.get(), g_clock.dt);
 +        openMotor.mission_step(psw.get());
 +        openShare.step(openMotor,psw.get());
 +        (void)openWorld.observe_step(openMotor,psw.get(),slycoop::bus05469::steady_ms());
 +        openPresence.puppetPrune(psw.get());
 +        slycoop::esc05469::pump(slycoop::esc05469::PumpPoint::after_step);
-@@ -2045,0 +2093 @@
-+            openPresence.captureAvatars(psw.get(),scene,apalo);
-@@ -2084,0 +2133 @@
+@@ -1821 +1871 @@
+-                UpdateSceneFromSw(scene, apalo, s_fDrawAllStep ? nullptr : psw.get());
++                UpdateScenePosed(scene, apalo, s_fDrawAllStep ? nullptr : psw.get());
+@@ -1894 +1944 @@
+-                UpdateSceneFromSw(scene, apalo, psw.get());
++                UpdateScenePosed(scene, apalo, psw.get());
+@@ -2000 +2050 @@
+-                UpdateSceneFromSw(scene, apalo, s_fDrawAll0 ? nullptr : psw.get());
++                UpdateScenePosed(scene, apalo, s_fDrawAll0 ? nullptr : psw.get());
+@@ -2045,0 +2096 @@
++            OpenDualPose();openPresence.captureAvatars(psw.get(),scene,apalo);OpenDualPoseBack();
+@@ -2084,0 +2136 @@
 +            openShare.camera(cam);
-@@ -2191 +2240 @@
+@@ -2191 +2243 @@
 -                else RenderScene(scene, cam, opts);
 +                else openPresence.renderAvatars(scene,cam,opts,!fVr);
-@@ -2196 +2245 @@
+@@ -2196 +2248 @@
 -                if (!fEyes && !fVr) openPresence.draw(cam, g_gl.renderWidth, g_gl.renderHeight);
 +                if (!fEyes && !fVr) { openPresence.draw(cam, g_gl.renderWidth, g_gl.renderHeight); openShare.draw(cam, g_gl.renderWidth, g_gl.renderHeight); }
-@@ -2202,0 +2252 @@
+@@ -2202,0 +2255 @@
 +                openRoomUi.draw(g_gl.renderWidth, g_gl.renderHeight, !fEyes && !fVr);
-@@ -2365,0 +2416 @@
+@@ -2365,0 +2419 @@
 +    openPresence.puppetRetireWorld(psw.get());
 --- a/Sly2-Release/guard.cpp
 +++ b/Sly2-Release/guard.cpp
@@ -170,9 +183,29 @@
 +++ b/Sly2-Release/guardphys.cpp
 @@ -5,0 +6 @@
 +#include "share-v05469/hooks.hpp"
-@@ -120,0 +122 @@
+@@ -6,0 +8,3 @@
++#include "detect.h"
++#include "sw.h"
++#include "po.h"
+@@ -99,0 +104 @@
++int OpenDualBlow(const LO* ploSender, const LO* ploVictim);   // (co-op) sly.cpp
+@@ -120,0 +126 @@
 +    OpenShareGuardHit(pg, pctm->ploSender);
-@@ -162,0 +165 @@
+@@ -125,0 +132,13 @@
++    if (pctm->nState < 0 && (FGuardHitMatters(pg, pctm) || (pctm->grfAccepted != 0 && !FGuardBusy(pg))))
++    {
++        // (co-op) the dual canes' quick blows wear a guard down without throwing it
++        if (const int nBlow = OpenDualBlow(pctm->ploSender, palo); nBlow == -1) return false;
++        else if (nBlow == 1 && pg->n33C > 2)
++        {
++            pg->n33C -= 2;
++            if (LO* ploMe = PloPoCurrent(g_psw); ploMe && pg->pdet)
++                if (DETENTRY* pe = PdetentryFind(pg->pdet, ploMe)) SetDetentryState(pg->pdet, pe, 1);
++            if (s_fDebug) std::printf("light hit: guard %d hp %d\n", palo->oid, pg->n33C);
++            return true;
++        }
++    }
+@@ -162,0 +182 @@
 +    if (GUARD* pgShared = PguardFromLo(plo)) OpenShareGuardHit(pgShared, ploHolder);   // Murray lifts it: his game runs it
 --- a/Sly2-Release/joy.cpp
 +++ b/Sly2-Release/joy.cpp
@@ -678,7 +711,7 @@
 +std::string StrShopText(const SW* psw, int id)
 +{
 +    if (id == 0x7D01) return "Dual Canes";
-+    if (id == 0x7D02) return "Fast combos that end in a spin. Triangle in the air: torpedo spin";
++    if (id == 0x7D02) return "Quick swings with both hands. Three swings, then Triangle: a spin. Triangle again: torpedo";
 +    return StrLocalized(psw, id);
 +}
 @@ -48,5 +60,5 @@
@@ -703,69 +736,83 @@
 @@ -261 +274 @@
 -                        ItemName(i) > 0 ? StrLocalized(psw, ItemName(i)).c_str() : "-", ItemDesc(i) > 0 ? StrLocalized(psw, ItemDesc(i)).c_str() : "-");
 +                        ItemName(i) > 0 ? StrShopText(psw, ItemName(i)).c_str() : "-", ItemDesc(i) > 0 ? StrShopText(psw, ItemDesc(i)).c_str() : "-");
-@@ -332,0 +346 @@
+@@ -308,0 +322,3 @@
++// (co-op) Escape (Start) leaves the shop and the gadget menu too; an Enter that confirms does not
++bool FMenuLeft() { return GrfbtnTakePressed(BtnMenuBack()) != 0 || (!GrfbtnPressed(BtnMenuConfirm()) && GrfbtnTakePressed(0x800) != 0); }
++
+@@ -316 +332 @@
+-    if (p.msg != 0 && GrfbtnTakePressed(BtnMenuBack())) { SetShopPage(-1); return; }
++    if (p.msg != 0 && FMenuLeft()) { SetShopPage(-1); return; }
+@@ -332,0 +349 @@
 +                    if (item == DUAL) { OpenDualBuy(); BuildShopList(); PsndStartSound(0x29); return; }   // (co-op) kept with the player's looks
-@@ -382 +396 @@
+@@ -382 +399 @@
 -        return n >= 0 && n < 0x2B && ItemName(n) != -1 ? StrLocalized(psw, ItemName(n)) : "";
 +        return n >= 0 && n <= DUAL && ItemName(n) != -1 ? StrShopText(psw, ItemName(n)) : "";
-@@ -387 +401 @@
+@@ -387 +404 @@
 -        if (n < 0 || n >= 0x2B) return "";
 +        if (n < 0 || n > DUAL) return "";
-@@ -396 +410 @@
+@@ -396 +413 @@
 -        std::string s = StrLocalized(psw, LootName(n));
 +        std::string s = StrShopText(psw, LootName(n));
-@@ -413,3 +427,3 @@
+@@ -413,3 +430,3 @@
 -        case -1: return StrLocalized(psw, IdText(0xDE));
 -        case 0: return StrLocalized(psw, IdText(0xDF));
 -        case 1: return StrLocalized(psw, IdText(0xE0));
 +        case -1: return StrShopText(psw, IdText(0xDE));
 +        case 0: return StrShopText(psw, IdText(0xDF));
 +        case 1: return StrShopText(psw, IdText(0xE0));
-@@ -422 +436 @@
+@@ -422 +439 @@
 -        if (p.msg != -1) return StrLocalized(psw, IdText(p.idMsg));   // (USA ids: 0x34 / 0x35)
 +        if (p.msg != -1) return StrShopText(psw, IdText(p.idMsg));   // (USA ids: 0x34 / 0x35)
-@@ -426 +440 @@
+@@ -426 +443 @@
 -            if (i >= 0 && i < 0x2B && ItemDesc(i) != p.msg)
 +            if (i >= 0 && i <= DUAL && ItemDesc(i) != p.msg)
-@@ -428,2 +442,2 @@
+@@ -428,2 +445,2 @@
 -                std::snprintf(ach, sizeof(ach), "%s: %s. %s", StrLocalized(psw, ItemName(i)).c_str(), StrLocalized(psw, ItemDesc(i)).c_str(),
 -                              StrLocalized(psw, IdText(CCoins() < ItemCost(i) ? 0xD9 : 0xDA)).c_str());
 +                std::snprintf(ach, sizeof(ach), "%s: %s. %s", StrShopText(psw, ItemName(i)).c_str(), StrShopText(psw, ItemDesc(i)).c_str(),
 +                              StrShopText(psw, IdText(CCoins() < ItemCost(i) ? 0xD9 : 0xDA)).c_str());
-@@ -432 +446 @@
+@@ -432 +449 @@
 -            return StrLocalized(psw, IdText(0xDC));
 +            return StrShopText(psw, IdText(0xDC));
-@@ -440 +454 @@
+@@ -440 +457 @@
 -                const std::string fmt = StrLocalized(psw, IdText(0xDB));
 +                const std::string fmt = StrShopText(psw, IdText(0xDB));
-@@ -447 +461 @@
+@@ -447 +464 @@
 -            return StrLocalized(psw, IdText(0xE3));
 +            return StrShopText(psw, IdText(0xE3));
-@@ -544,0 +559 @@
+@@ -544,0 +562 @@
 +        if ((e.key == DUAL || pcur->key == DUAL) && t > 0.0f && dist < 300.0f) score = 400.0f + t + dist;   // (co-op) their own row, below the others
-@@ -597,0 +613,2 @@
+@@ -597,0 +616,2 @@
 +    if (s == 0) p.aent.push_back(GADGETENT{});   // (co-op) the dual canes
 +    if (s == 0) { GADGETENT& e = p.aent.back(); e.key = DUAL; e.idOpen = e.idOwned = e.idSel = e.cur = -1; e.x = XDUAL; e.y = YDUAL; e.grf = 0; }
-@@ -670,0 +688 @@
+@@ -634 +654 @@
+-    if (!fAssign && p.msg != 0 && GrfbtnTakePressed(BtnMenuBack()))
++    if (!fAssign && p.msg != 0 && FMenuLeft())
+@@ -670,0 +691 @@
 +    if (p.key == DUAL && GrfbtnTakePressed(0x7EF)) { OpenDualToggle(); PsndStartSound(0x34); return; }   // (co-op) on or off
-@@ -712,2 +730,3 @@
+@@ -712,2 +733,3 @@
 -    if (s_gm.msg != -1) return StrLocalized(psw, IdText(s_gm.idMsg));   // (USA ids: 0x31..0x33, 0xE2)
 -    if (s_gm.key == -1) return StrLocalized(psw, IdText(0xDD));
 +    if (s_gm.msg != -1) return StrShopText(psw, IdText(s_gm.idMsg));   // (USA ids: 0x31..0x33, 0xE2)
 +    if (s_gm.key == -1) return StrShopText(psw, IdText(0xDD));
 +    if (s_gm.key == DUAL) return std::string("Dual Canes: ") + (OpenDualOn() ? "ON" : "off") + ". Press &2X&. to change.";   // (co-op)
-@@ -719 +738 @@
+@@ -719 +741 @@
 -    if (po && (po->grf & 1) && v < 0) buf = StrLocalized(psw, IdText(0xE1));
 +    if (po && (po->grf & 1) && v < 0) buf = StrShopText(psw, IdText(0xE1));
-@@ -722 +741 @@
+@@ -722 +744 @@
 -        const std::string fmt = StrLocalized(psw, NElf(0x2BCD00 + 0x20 * uint32_t(s_gm.key) + 0x1C));
 +        const std::string fmt = StrShopText(psw, NElf(0x2BCD00 + 0x20 * uint32_t(s_gm.key) + 0x1C));
-@@ -730,2 +749,2 @@
+@@ -730,2 +752,2 @@
 -    desc = StrLocalized(psw, ItemDesc(s_gm.key));
 -    return StrLocalized(psw, ItemName(s_gm.key)) + (desc.empty() ? "" : ": ") + desc + ". " + buf;
 +    desc = StrShopText(psw, ItemDesc(s_gm.key));
 +    return StrShopText(psw, ItemName(s_gm.key)) + (desc.empty() ? "" : ": ") + desc + ". " + buf;
-@@ -743,0 +763,7 @@
+@@ -738,0 +761,3 @@
++    if (pfont && FShopShown() && s_shop.plo && FScreenObjVisible(s_shop.plo))   // (co-op) how to leave the shop
++        g_hud.DrawTextBox(*pfont, picons, std::string(SzMenuBackGlyph()) + " Back", -316.0f, -245.0f, 0.48f * 51.2f, 1.0f, 1.0f, 200.0f, 32.0f, 0, 0,
++                          glm::vec4(128.0f, 128.0f, 128.0f, 0.0f), glm::vec4(1.0f), glm::vec4(128.0f, 128.0f, 128.0f, 0.0f), g_zScreenBase);
+@@ -743,0 +769,7 @@
 +        if (e.key == DUAL && (e.grf & 4))   // (co-op)
 +        {
 +            const float u = s_gm.key == DUAL ? 128.0f : 60.0f;
@@ -773,38 +820,55 @@
 +                              glm::vec4(u, u, s_gm.key == DUAL ? 40.0f : u, 0.0f), glm::vec4(1.0f), glm::vec4(128.0f, 128.0f, 128.0f, 0.0f), g_zScreenBase);
 +            continue;
 +        }
-@@ -1008,3 +1034,3 @@
+@@ -1008,3 +1040,3 @@
 -    if (id == 0x51B) return StrLocalized(psw, IdText(0x6D + std::clamp(IepisodeCur(), 0, 8)));   // orig 0x001DDDB8
 -    if (id == 0x51C) return p.pjob ? StrLocalized(psw, p.pjob->n6c) : "";                 // orig 0x001DDE58
 -    if (id == 0x51D) return p.pjob ? StrLocalized(psw, p.pjob->n70) : "";                 // orig 0x001DDE10
 +    if (id == 0x51B) return StrShopText(psw, IdText(0x6D + std::clamp(IepisodeCur(), 0, 8)));   // orig 0x001DDDB8
 +    if (id == 0x51C) return p.pjob ? StrShopText(psw, p.pjob->n6c) : "";                 // orig 0x001DDE58
 +    if (id == 0x51D) return p.pjob ? StrShopText(psw, p.pjob->n70) : "";                 // orig 0x001DDE10
-@@ -1016,2 +1042,2 @@
+@@ -1016,2 +1048,2 @@
 -        if (p.page == 0) return StrLocalized(psw, static_cast<const JOB*>(p.aent[i].plo)->n6c);
 -        return StrLocalized(psw, static_cast<const TASK*>(p.aent[i].plo)->f6c);
 +        if (p.page == 0) return StrShopText(psw, static_cast<const JOB*>(p.aent[i].plo)->n6c);
 +        return StrShopText(psw, static_cast<const TASK*>(p.aent[i].plo)->f6c);
-@@ -1024 +1050 @@
+@@ -1024 +1056 @@
 -        return StrLocalized(psw, static_cast<const TASK*>(p.aent[i].plo)->idDialog5C);
 +        return StrShopText(psw, static_cast<const TASK*>(p.aent[i].plo)->idDialog5C);
 --- a/Sly2-Release/sly.cpp
 +++ b/Sly2-Release/sly.cpp
-@@ -89,0 +90,5 @@
+@@ -89,0 +90,6 @@
 +bool g_fDualCanes = false;   // (co-op) dual.hpp
 +void OpenDualFriends(std::vector<LO*>& out);
 +bool OpenDualClear(const glm::vec3& a, const glm::vec3& b);
-+namespace { void DualTorpedo(SLY* p); }
++void FireAsegaEvent(ASEGA* pasega, ASEGEV* pev);   // asega.cpp
++namespace { bool FDualRoll(SLY* p); }
 +
-@@ -1378 +1383 @@
--                if (FBtnTake(p, BTN_TRIANGLE, 0.0f)) { n = 0xE; fSet = true; break; }
-+                if (FBtnTake(p, BTN_TRIANGLE, 0.0f)) { if (g_fDualCanes) { DualTorpedo(p); break; } n = 0xE; fSet = true; break; }
-@@ -1521,0 +1527,80 @@
-+// ---- (co-op) the dual canes: a faster combo that ends in a spin, a heavier triangle, a torpedo spin from the air.
-+struct DUAL { int c = 0, move = 0; float tPress = -10.0f, tMove = 0.0f, tHit = 0.0f; int power = 0; float sReach = 0.0f, gFront = 0.0f; SLY* p = nullptr; } s_dual;   // move: 0 none, 1 spin, 2 torpedo
+@@ -1360 +1366 @@
+-                if (FBtnTake(p, BTN_CIRCLE, F32(0x3E4CCCCD))) { FInteractCircle(p); break; }
++                if (FBtnTake(p, BTN_CIRCLE, F32(0x3E4CCCCD))) { if (!FInteractCircle(p)) FDualRoll(p); break; }
+@@ -1408 +1414 @@
+-                if (FBtnTake(p, BTN_CIRCLE, F32(0x3E4CCCCD))) { FInteractCircle(p); break; }  // 0x1938C0
++                if (FBtnTake(p, BTN_CIRCLE, F32(0x3E4CCCCD))) { if (!FInteractCircle(p)) FDualRoll(p); break; }  // 0x1938C0
+@@ -1521,0 +1528,198 @@
++// ---- (co-op) the dual canes (coop-shared/dual.hpp, the poses dual_pose.hpp).
++// Square: quick swings of the game's own first swing, the right hand and the left in turn. After three, Triangle: a spin
++// on the move. Triangle in the spin or just after: the torpedo. Triangle else: a strong blow. Circle on the move: a roll.
++enum { DM_None, DM_Swing, DM_Power, DM_Spin, DM_Torpedo, DM_Roll };
++struct DUAL
++{
++    int kind = DM_None, count = 0, pending = 0, chain = 0, tick = 0;
++    float tSwing = -10.0f, tMove = 0.0f, tSpinEnd = -10.0f, tPowerEnd = -10.0f;
++    bool fMirror = false, fTorpedo = false;
++    int force = 0;                    // the blow being dealt: 1 light, 2 strong (0: judged by the move)
++    std::vector<const LO*> aploHit;   // struck by this swing already
++    ASEG* pasegSpin = nullptr;
++    SLY* p = nullptr;
++} s_dual;
 +void DualSay(const char* sz) { static const bool s_f = std::getenv("S2COOP_SHARE_TRACE") != nullptr; if (s_f) std::fprintf(stderr, "[Dual] %s t %.2f\n", sz, g_clock.t); }
++bool FDualGround(const SLY* p) { return p->state == 0 || p->state == 1 || p->state == 5 || p->state == 10 || p->state == 12; }
 +// What the canes reach: guards and friends; gFront 1 straight ahead .. -1 all around.
-+int CDualStrike(SLY* p, float sReach, float gFront, int power)
++int CDualStrike(SLY* p, float sReach, float gFront, int force)
 +{
 +    std::vector<LO*> aplo;
 +    OpenDualFriends(aplo);
@@ -824,73 +888,198 @@
 +        m.ploSender = p->palo;
 +        m.ploReceiver = plo;
 +        m.grfFilter = 2;
-+        m.nState = -power;
++        m.nState = force == 2 ? -20 : -10;
 +        m.pos = to;
 +        m.vec = dir * 500.0f;
++        s_dual.force = force;
 +        PaloAcceptContact(&m);
++        s_dual.force = 0;
 +        ++c;
 +    }
 +    return c;
 +}
-+void DualPlan(SLY* p, float dt, float sReach, float gFront, int power) { s_dual.p = p; s_dual.tHit = g_clock.t + dt; s_dual.sReach = sReach; s_dual.gFront = gFront; s_dual.power = power; }
++// The swing's whoosh, from the game's own swing.
++void DualWhoosh(SLY* p)
++{
++    ASEG* paseg = PPart<ASEG>(p->palo, 0x1CE0);
++    const ASEGD* pd = paseg ? PasegdOf(paseg) : nullptr;
++    if (!pd || !p->pasega) return;
++    for (const auto& aev : pd->aaev)
++        for (const ASEGEV& ev : aev)
++            if (ev.kind == 0 && ev.an[0] != -1) { ASEGEV copy = ev; FireAsegaEvent(p->pasega, &copy); return; }
++}
++void DualKind(SLY* p, int kind)
++{
++    s_dual.p = p, s_dual.kind = kind, s_dual.tMove = g_clock.t, s_dual.tick = 0;
++    s_dual.aploHit.clear();
++}
++void DualSwing(SLY* p)
++{
++    s_dual.count = g_clock.t - s_dual.tSwing < 0.9f ? s_dual.count + 1 : 1;
++    s_dual.tSwing = g_clock.t;
++    SetSlyMode(p, -1);
++    SetSlyMode(p, p->state == 0 ? 0xC : 0xE);
++    if (p->pasegaMode) SetAsegaSpeed(p->pasegaMode, 1.6f);
++    DualKind(p, DM_Swing);
++    s_dual.fMirror = !(s_dual.count & 1);
++    DualSay(s_dual.fMirror ? "swing left" : "swing right");
++}
++void DualPower(SLY* p)
++{
++    s_dual.chain = g_clock.t - s_dual.tPowerEnd < 1.0f ? s_dual.chain + 1 : 1;
++    SetSlyMode(p, -1);
++    SetSlyMode(p, 0x16);
++    if (p->pasegaMode) SetAsegaSpeed(p->pasegaMode, 1.7f);
++    DualKind(p, DM_Power);
++    s_dual.fMirror = !(s_dual.chain & 1);
++    s_dual.count = s_dual.pending = 0;
++    DualSay("power");
++}
 +void DualSpin(SLY* p)
 +{
-+    s_dual = DUAL{};
-+    s_dual.p = p, s_dual.move = 1, s_dual.tMove = s_dual.tHit = g_clock.t, s_dual.sReach = 190.0f, s_dual.gFront = -1.1f, s_dual.power = 10;
++    ASEG* paseg = PPart<ASEG>(p->palo, 0x1D10);
++    if (!paseg) return;
 +    SetSlyMode(p, -1);
-+    SetSlyState(p, 5, 9);
++    SetSlyMode(p, 0x16);
++    ApplyAsegCur(paseg, p->palo, 0.0f, 1.0f, 1, &p->pasegaMode);
++    DualKind(p, DM_Spin);
++    s_dual.pasegSpin = paseg;
++    s_dual.fMirror = false;
++    s_dual.count = s_dual.pending = 0;
 +    DualSay("spin");
 +}
 +void DualTorpedo(SLY* p)
 +{
-+    s_dual = DUAL{};
-+    s_dual.p = p, s_dual.move = 2, s_dual.tMove = s_dual.tHit = g_clock.t, s_dual.sReach = 135.0f, s_dual.gFront = -1.1f, s_dual.power = 20;
 +    SetSlyMode(p, -1);
-+    SetSlyState(p, 9, -1);
++    if (p->state == 5) SetSlyState(p, 0, -1);
++    DualKind(p, DM_Torpedo);
++    s_dual.fTorpedo = s_dual.fMirror = false;
++    s_dual.count = s_dual.pending = 0;
++    DualWhoosh(p);
 +    DualSay("torpedo");
 +}
-+// after a button started mode n
-+void DualSwing(SLY* p, bool fTriangle)
++// Circle with nothing to use nearby: a roll where the stick points
++bool FDualRoll(SLY* p)
 +{
-+    if (!g_fDualCanes) return;
-+    s_dual.c = g_clock.t - s_dual.tPress < 1.1f ? s_dual.c + 1 : 1;
-+    s_dual.tPress = g_clock.t;
-+    if (!fTriangle && s_dual.c >= 4) { DualSpin(p); return; }
-+    if (p->pasegaMode) SetAsegaSpeed(p->pasegaMode, fTriangle ? 1.15f : 1.3f);
-+    DualPlan(p, 0.16f, fTriangle ? 175.0f : 150.0f, fTriangle ? 0.1f : 0.35f, fTriangle ? 20 : 10);   // the second cane, a moment after the first
-+    DualSay(fTriangle ? "triangle" : "swing");
++    if (!g_fDualCanes || p->n10E4 == 3 || !(0.2f < UJoy(p)) || (p->state != 1 && p->state != 5 && p->state != 12) || (s_dual.kind != DM_None && s_dual.kind != DM_Swing)) return false;
++    const float rad = RadJoy(p);
++    SetSlyState(p, 9, -1);
++    p->plo18C0 = nullptr;
++    SetStepPhysHeading(p->palo, rad);
++    TurnActorNow(p);
++    if (p->pasega) SetAsegaTime(p->pasega, 0, std::min(0.5f, GDuration(p->pasega->paseg) * 0.5f), 1.0f);
++    DualKind(p, DM_Roll);
++    s_dual.fMirror = false;
++    DualSay("roll");
++    return true;
++}
++// The two attack buttons, on the ground
++void DualButtons(SLY* p)
++{
++    const bool fTri = FBtnTake(p, BTN_TRIANGLE, 0.2f), fSq = FBtnTake(p, BTN_SQUARE, 0.2f);
++    const bool fBusy = s_dual.p == p && s_dual.kind >= DM_Power;
++    if (fTri)
++    {
++        if (s_dual.kind == DM_Spin || (!fBusy && g_clock.t - s_dual.tSpinEnd < 0.6f)) s_dual.fTorpedo = true;
++        else if (!fBusy && s_dual.count >= 3 && g_clock.t - s_dual.tSwing < 0.9f) { DualSpin(p); return; }
++        else if (!fBusy) { DualPower(p); return; }
++    }
++    if (s_dual.fTorpedo && s_dual.kind != DM_Spin && s_dual.kind != DM_Torpedo) { DualTorpedo(p); return; }
++    if (fBusy) return;
++    const bool fEarly = s_dual.kind == DM_Swing && g_clock.t - s_dual.tMove < 0.18f;   // a swing is seen before the next
++    if (fSq && fEarly) s_dual.pending = std::min(s_dual.pending + 1, 2);
++    else if (fSq) DualSwing(p);
++    else if (s_dual.pending && !fEarly) { --s_dual.pending; DualSwing(p); }
++}
++void DualOver(SLY* p)
++{
++    const int kind = s_dual.kind;
++    s_dual.kind = DM_None;
++    if (kind == DM_Spin) s_dual.tSpinEnd = g_clock.t;
++    if (kind == DM_Power) s_dual.tPowerEnd = g_clock.t;
++    if (kind >= DM_Power) DualSay("move over");
 +}
 +void UpdateDual(SLY* p)
 +{
 +    static const bool s_fSpins = std::getenv("S2COOP_TESTDUALSPIN") != nullptr;   // tests: spins without a pause
-+    if (s_fSpins && g_fDualCanes && !s_dual.move && p->state == 0) DualSpin(p);
-+    if (s_dual.p != p) return;
-+    if (s_dual.move)
++    if (s_fSpins && g_fDualCanes && s_dual.kind == DM_None && FDualGround(p)) DualSpin(p);
++    if (g_fDualCanes) p->f18EC = 0;   // no charged strike: the spin has its own buttons
++    if (s_dual.p != p || s_dual.kind == DM_None) return;
++    const float t = g_clock.t - s_dual.tMove;
++    if (!g_fDualCanes) { DualOver(p); s_dual = DUAL{}; return; }
++    switch (s_dual.kind)
 +    {
-+        const bool fOn = s_dual.move == 1 ? p->state == 5 && p->substate == 9 : p->state == 9;
-+        if (!fOn || g_clock.t - s_dual.tMove > 1.6f) { DualSay("move over"); s_dual = DUAL{}; return; }
++    case DM_Swing:
++        if (p->mode < 0xC || p->mode > 0x15 || !FDualGround(p)) { DualOver(p); return; }
++        if (!s_dual.tick && t >= 0.12f) { ++s_dual.tick; if (CDualStrike(p, 150.0f, 0.3f, 1)) DualSay("hits"); }
++        break;
++    case DM_Power:
++        if (p->mode != 0x16) { DualOver(p); return; }
++        if (0.2f < UJoy(p))
++        {
++            const float d = std::remainder(RadJoy(p) - p->radHeading, 6.2831853f), dMax = 12.0f * g_clock.dt;
++            SetStepPhysHeading(p->palo, p->radHeading + std::clamp(d, -dMax, dMax));
++        }
++        if (!s_dual.tick && t >= 0.17f) { ++s_dual.tick; if (CDualStrike(p, 200.0f, 0.1f, 2)) DualSay("hits"); }
++        break;
++    case DM_Spin:
++        if (p->mode != 0x16 || !p->pasegaMode || p->pasegaMode->paseg != s_dual.pasegSpin) { DualOver(p); return; }
++        if (s_dual.tick < 3 && t >= 0.10f + 0.14f * float(s_dual.tick)) { s_dual.aploHit.clear(); if (CDualStrike(p, 230.0f, -1.1f, ++s_dual.tick < 3 ? 1 : 2)) DualSay("hits"); }
++        break;
++    case DM_Torpedo:
++    {
++        if (t > 0.72f || !FDualGround(p)) { DualOver(p); return; }
++        if (t < 0.6f)
++        {
++            const glm::vec3 v = VelAloPos(p->palo), ahead = p->matHeading[0];
++            SetAloVelocityTo(p->palo, glm::vec3(ahead.x * 750.0f, ahead.y * 750.0f, v.z));
++        }
++        if (s_dual.tick < 8 && t >= 0.12f + 0.06f * float(s_dual.tick))
++        {
++            s_dual.aploHit.clear();
++            if (s_dual.tick == 3 || s_dual.tick == 6) DualWhoosh(p);
++            if (CDualStrike(p, 170.0f, -0.4f, ++s_dual.tick < 8 ? 1 : 2)) DualSay("hits");
++        }
++        break;
 +    }
-+    else if (!g_fDualCanes) { s_dual = DUAL{}; return; }
-+    if (s_dual.power && s_dual.tHit <= g_clock.t)
-+    {
-+        const int c = CDualStrike(p, s_dual.sReach, s_dual.gFront, s_dual.power);
-+        if (c) DualSay("hits");
-+        if (s_dual.move) s_dual.tHit = g_clock.t + 0.2f;
-+        else s_dual.power = 0;
++    case DM_Roll:
++        if (p->state != 9) DualOver(p);
++        break;
++    default: break;
 +    }
 +}
 +
-@@ -1566,0 +1652 @@
-+        DualSwing(p, true);
-@@ -1571 +1657 @@
--        SetSlyMode(p, NSlyNextSwing(p));
-+        if (const int nSwing = NSlyNextSwing(p); nSwing != -1) { SetSlyMode(p, nSwing); DualSwing(p, false); }
-@@ -2645,0 +2732 @@
+@@ -1535,0 +1740 @@
++    if (g_fDualCanes && FDualGround(p) && (p->mode == -1 || p->mode >= 0xC)) { DualButtons(p); return; }   // (co-op)
+@@ -2645,0 +2851 @@
 +    UpdateDual(p);   // (co-op)
-@@ -2954,0 +3042,3 @@
+@@ -2954,0 +3161,26 @@
 +
 +// (co-op) nobody can hit the user during the spin and the torpedo
-+bool OpenDualSafe(const ACTOR* pa) { return s_dual.move != 0 && pa && pa == s_dual.p; }
++bool OpenDualSafe(const ACTOR* pa) { return (s_dual.kind == DM_Spin || s_dual.kind == DM_Torpedo) && pa && pa == s_dual.p; }
++// (co-op) what a touch by the local Sly is: 0 the game's own, 1 a light blow, 2 a strong one, -1 none (the roll, or struck by this swing already)
++int OpenDualBlow(const LO* ploSender, const LO* ploVictim)
++{
++    if (!g_fDualCanes || s_dual.kind == DM_None || !s_dual.p) return 0;
++    bool fMine = false;
++    for (const LO* plo = ploSender; plo; plo = plo->paloParent) fMine |= plo == s_dual.p->palo;
++    if (!fMine) return 0;
++    if (s_dual.kind == DM_Roll) return -1;
++    if (!s_dual.force && s_dual.kind >= DM_Power) return -1;   // their blows are dealt by the ticks
++    if (std::find(s_dual.aploHit.begin(), s_dual.aploHit.end(), ploVictim) != s_dual.aploHit.end()) return -1;
++    s_dual.aploHit.push_back(ploVictim);
++    return s_dual.force ? s_dual.force : s_dual.kind == DM_Swing ? 1 : 2;
++}
++// (co-op) for the pose: 0 as the game has it, 1 mirrored, 2 the torpedo (t its time); fRun: both canes carried alike
++int OpenDualPoseKind(float* pt, bool* pfRun)
++{
++    *pt = g_clock.t - s_dual.tMove;
++    const SLY* p = PslyGlobal();
++    *pfRun = g_fDualCanes && p && p->mode == -1 && (p->state == 1 || p->state == 12) && s_dual.kind == DM_None;
++    if (!g_fDualCanes || !p) return 0;
++    return s_dual.kind == DM_Torpedo ? 2 : s_dual.kind != DM_None && s_dual.fMirror ? 1 : 0;
++}
++bool OpenDualLeft() { return g_fDualCanes && s_dual.fMirror && g_clock.t - s_dual.tMove < 1.0f; }   // (co-op) the last blow was the left hand's
 --- a/Sly2-Release/so.cpp
 +++ b/Sly2-Release/so.cpp
 @@ -1227,0 +1228 @@
@@ -914,3 +1103,10 @@
 +    slycoop::jobs12::events.job_event(s_psw,p,slycoop::jobs12::NativeEvents::Event::ended);
 @@ -765,0 +769 @@
 +    slycoop::jobs12::events.job_event(s_psw,p,slycoop::jobs12::NativeEvents::Event::completed);
+--- a/Sly2-Release/trail.cpp
++++ b/Sly2-Release/trail.cpp
+@@ -220,0 +221 @@
++glm::mat4 OpenDualTrail(const ALO* palo);   // (co-op) dual_pose.hpp: the left cane's trail on its side
+@@ -228 +229 @@
+-        sgs.amatGlob[i] = glm::mat4(1.0f);
++        sgs.amatGlob[i] = OpenDualTrail(palo);

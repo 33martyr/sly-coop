@@ -3,6 +3,7 @@
 #include "engine.hpp"
 #include "bodies.hpp"
 #include "looks.hpp"
+#include "dual_pose.hpp"
 #include "pccharacter.h"
 #include "po.h"
 #if !COOP_SLY3
@@ -18,6 +19,7 @@ inline float(*way)(const glm::vec3&,const glm::vec3&)=nullptr;   // how much of 
 template<class Motor> inline void step(Motor& motor,SW* sw){
     if(static const bool t=std::getenv("S2COOP_TESTDUAL")!=nullptr;t&&!looks::dual_owned){looks::file.clear();looks::dual_owned=looks::dual_on=true;}   // tests
     if(static const char* t=std::getenv("S2COOP_TESTSHOP");t){static int n=0;if(++n==std::atoi(t))SetShopPage(0);}   // tests
+    if(static const bool d=std::getenv("S2COOP_DUALDUMP")!=nullptr;d){static int n=0;if(++n==500)dump(dynamic_cast<ALO*>(sw?PloPoCurrent(sw):nullptr));}   // tests
     const LO* me=sw?PloPoCurrent(sw):nullptr;g_fDualCanes=OpenDualOn()&&me&&me->Cid()==0x35&&IdefPcCharPuppet()<0;
     static int told=-1;const int now=g_fDualCanes;if(now==told)return;told=now;std::fprintf(stderr,"[Dual] canes %s\n",now?"on":"off");auto a=motor.local_appearance();a.outfit=now?1:0;motor.set_local_appearance(a);   // friends see the second cane
 }

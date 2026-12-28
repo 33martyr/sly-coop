@@ -16,6 +16,9 @@
 #include "joy.h"
 #include "stepphys.h"
 LO* PloProjectileLauncher(LO* plo);
+#if !COOP_SLY3
+int OpenDualBlow(const LO* ploSender,const LO* ploVictim);   // sly.cpp
+#endif
 namespace slycoop::fight {
 namespace mo=slycoop::motor05469;
 inline bool pvp=false;                               // the host's switch, as this game last heard it
@@ -42,6 +45,9 @@ inline bool touched(LO* receiver,CTMSG* m){
         return false;
     }
     if((chase?!may:!pvp)||!m->nState)return false;
+#if !COOP_SLY3
+    if(OpenDualBlow(m->ploSender,receiver)==-1)return false;   // a roll, or this swing struck them already
+#endif
     const U64 now=mo::bus::steady_ms();if(now<again[unsigned(slot)])return false;
     again[unsigned(slot)]=now+250;
     const glm::vec3 from=PosLoWorld(PloPoCurrent(g_psw)),to=PosLoWorld(receiver);glm::vec3 d(to.x-from.x,to.y-from.y,0.f);

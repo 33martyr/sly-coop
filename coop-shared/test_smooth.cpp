@@ -1,0 +1,24 @@
+// A friend runs at an even speed; the places arrive about 30 times a second, unevenly. Shown at 60 pictures a second.
+#include "smooth.hpp"
+#include <cstdio>
+#include <random>
+#include <vector>
+using namespace slycoop::smooth;
+static int bad=0,all=0;static void check(bool ok,const char* s){++all;if(!ok){++bad;std::printf("FAIL %s\n",s);}}
+struct Got{double rough,raw,late;};
+static Got run(double shake,double lose){
+    std::mt19937 g(7);std::uniform_real_distribution<double> r(0,1);struct In{double t;std::uint64_t s;Place p;};std::vector<In> in;
+    double prev=0;for(int i=1;i<900;++i){const double sent=i*33.3;if(r(g)<lose)continue;Place p;p.at={float(sent*.4),0,0};double t=std::max(prev+.1,sent+40+shake*r(g));prev=t;in.push_back({t,std::uint64_t(i),p});}
+    Friend<int> f;std::size_t k=0;double lastS=-1,lastR=-1,sum=0,sumr=0,late=0;int n=0;float raw=0;
+    for(double now=0;now<29000;now+=16.667){while(k<in.size()&&in[k].t<=now){f.take(1,in[k].s,in[k].t,in[k].p);raw=in[k].p.at[0];++k;}
+        const Place *a,*b;float u;if(!f.place.around(f.when(now),a,b,u))continue;const double x=between(*a,*b,u).at[0];
+        if(now>4000){const double even=16.667*.4;if(lastS>=0){sum+=(x-lastS-even)*(x-lastS-even);sumr+=(raw-lastR-even)*(raw-lastR-even);late+=now-x/.4;++n;}lastS=x;lastR=raw;}}
+    return {std::sqrt(sum/n),std::sqrt(sumr/n),late/n};
+}
+int main(){
+    for(auto [shake,lose]:{std::pair{0.,0.},{15.,0.},{40.,.02},{60.,.05}}){const Got q=run(shake,lose);std::printf("shake %.0f ms, lost %.0f%%: roughness %.2f (was %.2f), shown %.0f ms late\n",shake,lose*100,q.rough,q.raw,q.late);
+        check(q.rough<q.raw*.35,"smoother");check(q.late<330,"not too late");}
+    Friend<int> f;Place a,b;b.at={5000,0,0};f.take(1,1,0,a);f.take(1,2,33,a);f.take(1,3,66,b);const Place *p,*q;float u;f.place.around(f.when(70),p,q,u);check(between(*p,*q,u).at[0]==5000.f,"no flight after a jump");
+    f.take(2,1,100,a);f.place.around(f.when(100),p,q,u);check(p->at[0]==0,"another player starts anew");
+    a.yaw=3.1f;b.yaw=-3.1f;check(std::fabs(std::remainder(between(a,b,.5f).yaw-3.14159f,6.2831853f))<.01f,"turns the short way");
+    std::printf("%s %d/%d\n",bad?"FAIL":"PASS",all-bad,all);return bad;}

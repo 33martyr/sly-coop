@@ -29,7 +29,7 @@ It adds co-op to [SafeHouse](https://github.com/FridiNaTor1/SafeHouse). **You ne
 | F4 | Room menu: players, options, clothes, Cops and Robbers |
 | T | Chat |
 | End | Object builder |
-| F1 | SafeHouse's debug menu, when switched on in the launcher's Game options |
+| F10 | SafeHouse's debug menu, when switched on in the launcher's Game options (F1 is then a free camera) |
 
 ## In this repository
 

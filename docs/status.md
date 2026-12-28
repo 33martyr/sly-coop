@@ -1,9 +1,14 @@
-# What works and what is missing (R22)
+# What works and what is missing (R23)
 
 Everything in the [README](../README.md) works with two or three games on one PC, checked by automatic tests for both games.
 
+New in R23:
+- Both games: friends move smoothly. Their places were drawn as they arrived, about 30 times a second; now they are shown about 0.1 s late and without steps.
+- Sly 2: the dual canes' moves follow Bandwidth of Thieves. Square: quick swings, one hand and then the other, that wear a guard down. Three swings, then Triangle: a spin on the move. Triangle again: the torpedo. Triangle alone: a strong blow. Circle while running: a roll.
+- Sly 2: Escape leaves the laptop shop and the gadget menu; the doubled Cops and Robbers line is gone.
+
 New in R22:
-- Sly 2: dual canes. 1500 coins on the laptop, each player buys their own; on and off in Sly's gadget menu. Faster combos that end in a spin, a stronger Triangle, and a torpedo spin with Triangle in the air. Other players and guards cannot hurt you during the spin and the torpedo. Speed, reach and damage are first guesses, and the torpedo uses the game's own dive animation.
+- Sly 2: dual canes. 1500 coins on the laptop, each player buys their own; on and off in Sly's gadget menu. Other players and guards cannot hurt you during the spin and the torpedo. Speed, reach and damage are not final.
 
 Fixed in R21:
 - Sly 3: friends no longer slide or copy your own animation.
