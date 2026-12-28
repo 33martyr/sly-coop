@@ -17,6 +17,7 @@ inline Who playing=Who::none;inline unsigned revision=1;      // raised by every
 inline int wanted=0;inline bool guests=false;                  // 0: the hero himself, 1..3: Carmelita (guests: this game can)
 inline constexpr const char* guest_names[4]={"Sly","Carmelita","Carmelita (snow)","Carmelita (dress)"};
 inline std::array<std::array<Look,whos>,3> wardrobe{};inline unsigned place=0;   // three kept looks per character
+inline bool dual_owned=false,dual_on=false;                   // Sly 2: the second cane
 inline std::filesystem::path file;
 inline Style own(){return {playing,mine[unsigned(playing)],name};}
 inline share::Bytes encode(share::Header h,const Style& s){
@@ -35,13 +36,15 @@ inline void save(){
     for(unsigned w=1;w<whos;++w){const auto p=paint::parts(Who(w));for(std::size_t i=0;i<p.size();++i)if(mine[w][i].strength)put(std::string(names[w])+"."+p[i].key,mine[w][i]);}
     for(unsigned n=0;n<3;++n)for(unsigned w=1;w<whos;++w){const auto p=paint::parts(Who(w));for(std::size_t i=0;i<p.size();++i)if(wardrobe[n][w][i].strength)put("kept"+std::to_string(n+1)+"."+names[w]+"."+p[i].key,wardrobe[n][w][i]);}
     if(name.strength)put("name",name);
+    if(dual_owned)f<<"dual_canes = 1 "<<int(dual_on)<<" 0 1\n";
     if(wanted)f<<"play_as = "<<wanted<<" 0 0 1\n";
 }
 inline void load(const std::filesystem::path& from){
-    file=from;mine={};wardrobe={};name={};wanted=0;std::ifstream f(from);for(std::string l;std::getline(f,l);){
+    file=from;mine={};wardrobe={};name={};wanted=0;dual_owned=dual_on=false;std::ifstream f(from);for(std::string l;std::getline(f,l);){
         const auto e=l.find(" = ");if(e==std::string::npos)continue;const auto k=l.substr(0,e);unsigned r,g,b,s;
         if(std::sscanf(l.c_str()+e+3,"%u %u %u %u",&r,&g,&b,&s)!=4||r>255||g>255||b>255||!s||s>255)continue;
         const Tint t{std::uint8_t(r),std::uint8_t(g),std::uint8_t(b),std::uint8_t(s)};if(k=="name"){name=t;continue;}
+        if(k=="dual_canes"){dual_owned=r==1;dual_on=r==1&&g==1;continue;}
         if(k=="play_as"){wanted=r<4?int(r):0;continue;}
         for(unsigned w=1;w<whos;++w){const auto p=paint::parts(Who(w));for(std::size_t i=0;i<p.size();++i){const auto key=std::string(names[w])+"."+p[i].key;if(k==key)mine[w][i]=t;for(unsigned n=0;n<3;++n)if(k=="kept"+std::to_string(n+1)+"."+key)wardrobe[n][w][i]=t;}}
     }

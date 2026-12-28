@@ -13,6 +13,7 @@
 #include "build.hpp"
 #include "chat.hpp"
 #include "cops.hpp"
+#include "dual.hpp"
 #include "platform.h"
 #include "pccharacter.h"
 #include "pcloader.h"
@@ -586,6 +587,9 @@ public:
         if(sw)if(auto w=who_is(PloPoCurrent(sw));w!=looks::Who::none){
             if(w==looks::Who::sly&&IdefPcCharPuppet()>=0&&IdefPcCharPuppet()<3)w=looks::Who::carmelita;looks::playing=w;}
         if(static const char* t=std::getenv("S2COOP_TESTOUTFIT");t){static looks::Who done=looks::Who::none;if(looks::playing!=done&&looks::playing!=looks::Who::none){done=looks::playing;looks::file.clear();looks::wear_outfit(std::atoi(t));}}   // tests
+#if !COOP_SLY3
+        dual::way=&clear_way;dual::step(motor,sw);
+#endif
         step_guest(sw);step_build(motor,sw);motor.roaming(sw&&jobs::job(sw)<0&&hostJob_<0);
         if(!enabled())return;
         const U64 now=mo::bus::steady_ms();const auto* c=motor.context();motor_=&motor;

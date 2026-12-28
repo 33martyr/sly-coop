@@ -43,6 +43,10 @@ It adds co-op to [SafeHouse](https://github.com/FridiNaTor1/SafeHouse). **You ne
 | `src/`, `include/`, `tests/` | The first standalone network demo, still built by CI |
 | `archive/` | Older versions and notes |
 
+## Credits
+
+Sly Co-op runs on **[SafeHouse](https://github.com/FridiNaTor1/SafeHouse)**, the PC versions of Sly 2 and Sly 3 by FridiNaTor1 and contributors. Without their work this mod would not exist. Everyone else is in [CREDITS.md](CREDITS.md).
+
 ## Legal
 
 An unofficial fan project, not associated with Sony. Sly Cooper and its characters belong to their owners. There are no game files, music or images from the discs here, and none may be added.
