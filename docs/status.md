@@ -1,6 +1,11 @@
-# Sly Co-op R21 (28 December 2026)
-Game files: `dist/sly2-r21` (Sly 2 build d26), `dist/sly3-r21` (Sly 3 build t15). Launcher source `launcher/` (149 checks, network part 12). To share: `release/Sly Co-op R21.zip`.
-Shared code: `coop-shared/` with its tests. Fixed in R21: in Sly 3 a friend copied your own pose instead of showing theirs (one parked joint made the whole pose invalid; puppet_stage.hpp). New: outfits, wardrobe, dark parts.
+# What works and what is missing (R21)
+
+Everything in the [README](../README.md) works with two or three games on one PC, checked by automatic tests for both games.
+
+Fixed in R21:
+- Sly 3: friends no longer slide or copy your own animation.
+- Sly 2: players see each other again after the host respawns.
+- A guard you are dealing with no longer disappears when the connection stutters or the host looks away.
 
 ## Still missing compared with the original mod
 - Carmelita in Sly 3; dual cane fighting / dual canes with combos, belt logos, masks, clothing shop.

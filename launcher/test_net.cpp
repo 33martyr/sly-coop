@@ -35,5 +35,6 @@ int main(){
     refuse=true;check(!r.open(42950)&&!r.opened,"refusal is noticed");refuse=false;
     check(!find_router("127.0.0.1",300,"127.0.0.1",up,false),"this PC is no router");evil=true;check(!find_router("127.0.0.1",300,"127.0.0.1",up,true),"it may only speak for itself");evil=false;
     check(!url("http://81.2.69.142/x",false)&&!url("http://example.com/x",false)&&!url("https://192.168.1.1/",false)&&url("http://192.168.1.1:5000/a",false)->port==5000,"home addresses only");
+    check(look_up("localhost")=="127.0.0.1"&&look_up("no-such-name.invalid").empty(),"names");
     stop=true;t.join();std::printf("%s %d/%d\n",bad?"FAIL":"PASS",all-bad,all);return bad!=0;
 }

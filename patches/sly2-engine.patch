@@ -667,6 +667,13 @@
 +bool OpenShareBodyHit(LO* plo, CTMSG* pctm);   // coop-shared/fight.hpp
 @@ -1245,0 +1247 @@
 +        if (!OpenShareBodyHit(pso, pctm)) return nullptr;   // (co-op) a friend's body: only a player's own hit counts
+--- a/Sly2-Release/spawner.cpp
++++ b/Sly2-Release/spawner.cpp
+@@ -36,0 +37,2 @@
++bool OpenShareWatched(const LO* plo);   // (co-op) share_runtime.hpp
++
+@@ -299,0 +302 @@
++            if (OpenShareWatched(slot.plo)) continue;   // (co-op) a friend is with this guard: not taken away for a new one
 --- a/Sly2-Release/task.cpp
 +++ b/Sly2-Release/task.cpp
 @@ -5,0 +6 @@

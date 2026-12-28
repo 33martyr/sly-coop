@@ -375,7 +375,7 @@ index b34acbd..1a0ee7b 100644
 @@ -1292,0 +1294 @@ ALO* PaloAcceptContact(CTMSG* pctm)
 +        if (!OpenShareBodyHit(pso, pctm)) return nullptr;   // (co-op) a friend's body: only a player's own hit counts
 diff --git a/Sly3-Release/spawner.cpp b/Sly3-Release/spawner.cpp
-index c434315..e1e350a 100644
+index c434315..a3ff674 100644
 --- a/Sly3-Release/spawner.cpp
 +++ b/Sly3-Release/spawner.cpp
 @@ -35,0 +36 @@ int NRandom();                                  // xfmath.h (0x11D3C0)
@@ -383,3 +383,5 @@ index c434315..e1e350a 100644
 @@ -310 +311 @@ void CheckSlots(SPAWNER& sp, const glm::vec3& pos)
 -            if (8.0f < g_clock.t - slot.tTime) ReleaseSlot(sp, slot, 0, false);
 +            if (8.0f < g_clock.t - slot.tTime && !OpenShareWatched(slot.plo)) ReleaseSlot(sp, slot, 0, false);   // (co-op: a friend is with it)
+@@ -328,0 +330 @@ SLOT* PslotChoose(SPAWNER& sp, const LO* ploExcept)
++            if (OpenShareWatched(slot.plo)) continue;   // (co-op) a friend is with this guard: not taken away for a new one

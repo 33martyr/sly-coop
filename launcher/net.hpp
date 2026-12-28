@@ -6,6 +6,7 @@
 #include <ws2tcpip.h>
 #include <iphlpapi.h>
 #include <algorithm>
+#include <optional>
 #include <chrono>
 #include <string>
 #include <vector>
@@ -43,6 +44,12 @@ inline std::vector<Found> rooms(int ms=900,std::vector<S> to={},unsigned port=gu
         if(r&&std::none_of(v.begin(),v.end(),[&](const Found& f){return f.ip==ip&&f.room.port==r->port;}))v.push_back({*r,ip});
     }
     std::sort(v.begin(),v.end(),[](const Found& a,const Found& b){return a.room.name<b.room.name;});return v;
+}
+
+// The IPv4 address behind a name; empty when there is none.
+inline S look_up(const S& name){
+    Wsa w;addrinfo want{},*got=nullptr;want.ai_family=AF_INET;want.ai_socktype=SOCK_STREAM;if(getaddrinfo(name.c_str(),nullptr,&want,&got)||!got)return {};
+    S ip;for(auto* a=got;a&&ip.empty();a=a->ai_next){const S t=ip_of(*reinterpret_cast<const sockaddr_in*>(a->ai_addr));if(guard::reach(t)!=guard::Reach::invalid)ip=t;}freeaddrinfo(got);return ip;
 }
 
 // ---- The router ----

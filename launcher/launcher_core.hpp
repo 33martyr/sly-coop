@@ -50,8 +50,15 @@ inline IP ip_kind(const W& s){
     if(s==L"127.0.0.1")return IP::loopback;
     // The same rules as the games (coop-shared/net_guard.hpp); 100.64/10 is what private networks such as Tailscale use.
     if(v[0]==0||v[0]==127||v[0]>=224||v[3]==0||v[3]==255||(v[0]==169&&v[1]==254))return IP::invalid;
-    if(v[0]==10||(v[0]==172&&v[1]>=16&&v[1]<=31)||(v[0]==192&&v[1]==168)||(v[0]==100&&v[1]>=64&&v[1]<=127))return IP::private_lan;
+    if(v[0]==10||(v[0]==172&&v[1]>=16&&v[1]<=31)||(v[0]==192&&v[1]==168)||(v[0]==100&&v[1]>=64&&v[1]<=127)||v[0]==25||v[0]==26)return IP::private_lan;   // 25: Hamachi, 26: Radmin VPN
     return IP::internet;
+}
+// "name.ply.gg:12345" or "81.2.3.4:12345": the address, and the port when one is written along.
+struct Where{W host;std::optional<W> port;};
+inline Where where(const W& s){const auto c=s.find(L':');if(c==W::npos||s.find(L':',c+1)!=W::npos)return {s,{}};return {s.substr(0,c),s.substr(c+1)};}
+inline bool host_name(const W& s){   // a.b with letters somewhere: what tunnels such as playit.gg hand out
+    if(s.size()<4||s.size()>253||s.find(L'.')==W::npos||s.front()==L'.'||s.back()==L'.'||s.find(L"..")!=W::npos||s.front()==L'-')return false;
+    bool letter=false;for(wchar_t c:s){const bool a=(c>=L'a'&&c<=L'z')||(c>=L'A'&&c<=L'Z');letter|=a;if(!a&&!ascii_num(c)&&c!=L'-'&&c!=L'.')return false;}return letter;
 }
 inline W quote(const W& x){
     // Always quote using Windows CRT/CommandLineToArgvW-compatible escaping.
@@ -230,7 +237,7 @@ inline PlanResult make_plan(const Settings& s){
         const W room=g.room+s.room;if(!valid_room(s.room)||!valid_room(room))return fail(L"Room code must be 4-28 letters, digits or hyphens (25 in Sly 3).");
         auto port=port_number(s.port);if(!port)return fail(L"Port must be 1-65535; 42642 is reserved.");
         const auto ip=ip_kind(s.address);
-        if(ip==IP::invalid)return fail(L"Type the host's address as numbers, like 192.168.1.20.");
+        if(ip==IP::invalid)return fail(L"Type the host's address, like 192.168.1.20 or name.ply.gg:12345.");
         if(ip==IP::internet&&s.role==Role::host)return fail(L"As the host, use this PC's own network address (like 192.168.1.20). Friends type your internet address.");
         if(ip!=IP::loopback&&!s.lan)return fail(L"Turn on \"Play with other PCs\" to use this address.");
         p.environment.insert({{L"S2COOP_ROLE",role_name(s.role)},{L"S2COOP_ROOM",room},{L"S2COOP_ADDRESS",s.address},{L"S2COOP_MOTOR_PORT",std::to_wstring(*port)},{L"S2COOP_MOTOR_SPAWN_ALIGN",L"1"}});

@@ -86,6 +86,10 @@ int wmain(int argc,wchar_t**argv){
     for(auto s:{L"",L"0",L"65536",L"42642",L"-1",L"1.0",L"42 950",L"999999999",L"1&1"})check(!port_number(s),"port rejected");
     check(ip_kind(L"127.0.0.1")==IP::loopback,"loopback accepted");
     for(auto s:{L"10.0.0.1",L"10.255.255.254",L"172.16.0.1",L"172.31.255.254",L"192.168.1.3"})check(ip_kind(s)==IP::private_lan,"private accepted");
+    check(ip_kind(L"25.10.20.30")==IP::private_lan&&ip_kind(L"26.1.2.3")==IP::private_lan,"Hamachi and Radmin VPN");
+    {const auto w=where(L"night-fox.gl.at.ply.gg:51234");check(w.host==L"night-fox.gl.at.ply.gg"&&w.port==L"51234"&&host_name(w.host),"tunnel address with its port");}
+    check(!where(L"192.168.1.20").port&&where(L"81.2.69.142:7000").port==L"7000"&&!where(L"::1").port,"port only when written");
+    for(auto s:{L"",L"localhost",L"1.2.3.4",L"a..b",L".a.b",L"a.b.",L"a b.c",L"-x.y",L"a.b&c",L"a/b.c"})check(!host_name(s),"not a name");
     check(ip_kind(L"100.64.1.1")==IP::private_lan,"private network app");for(auto s:{L"172.15.1.1",L"172.32.0.1",L"8.8.8.8"})check(ip_kind(s)==IP::internet,"internet address");
     for(auto s:{L"",L"127.0.0.2",L"localhost",L"0.0.0.0",L"224.0.0.1",L"169.254.3.4",L"192.168.1.0",L"10.0.0.255",L"192.168.01.2",L"192.168.0.256",L"192.168.1",L"192.168.1.2.3",L"::1",L"192.168.1.2 ",L"10.0.0.1&echo"})check(ip_kind(s)==IP::invalid,"IP rejected");
     std::vector<W> weird{L"C:\\Program Files\\nodejs\\node.exe",L"",L"a b",L"a\"b",L"trailing\\",L"ab\\\"cd",L"\\\\",L"&|<>^()%!",L"Falcão\\テスト",L"C:\\file name\\",L"'; powershell",L"ends\\\\",L"line\nbreak",L"\t"};

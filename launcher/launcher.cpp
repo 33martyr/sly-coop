@@ -222,10 +222,15 @@ void run(bool dry){
     Settings s;s.role=page==Page::host?Role::host:page==Page::join?Role::guest:Role::ui;s.room=read_field(eRoom);s.address=read_field(eAddr);s.port=read_field(ePort);s.lan=lan;s.missions=missions;s.internet=internet&&lan&&page==Page::host;s.name=read_field(eName);
     s.game=game;s.iso=read_field(ePath[iso_field()]);s.root=read_field(ePath[3]);s.install=read_field(ePath[2]);
     save();busy=true;playing=!dry;health=dry?1:health;note=dry?L"Checking the game files…":L"The game is opening. You can minimise this window.";redraw();
-    std::thread([s,dry,to=win]{
+    std::thread([s,dry,to=win]()mutable{
         auto d=std::make_unique<Done>();d->dry=dry;std::string rest;
         auto line=[&](std::string t){auto o=std::make_unique<W>(utf8(t)+L"\n");if(t.find_first_not_of(" \r\n")!=std::string::npos)d->last=utf8(t);if(PostMessageW(to,MsgOut,0,LPARAM(o.get())))o.release();};
         auto stop=[&](const W& e){d->r={false,1,e};if(PostMessageW(to,MsgDone,0,LPARAM(d.get())))d.release();};
+        if(s.role!=Role::ui){   // the address may carry its port, and a friend's may be a name
+            const Where a=where(s.address);s.address=a.host;if(a.port)s.port=*a.port;
+            if(s.role==Role::guest&&host_name(s.address)){const std::string n(s.address.begin(),s.address.end()),ip=net::look_up(n);if(ip.empty())return stop(L"No such address: "+s.address+L". Check the name and your internet connection.");
+                auto o=std::make_unique<W>(s.address+L" is "+utf8(ip)+L"\n");if(PostMessageW(to,MsgOut,0,LPARAM(o.get())))o.release();s.address=utf8(ip);}
+        }
         PlanResult p;try{p=make_plan(s);}catch(...){p.error=L"One of the folders is not valid.";}
         auto say=[&](const W& t){auto o=std::make_unique<W>(t+L"\n");d->last=t;if(PostMessageW(to,MsgOut,0,LPARAM(o.get())))o.release();};
         if(p.unpack&&!dry){   // the first time with a game that SafeHouse has not installed
@@ -315,7 +320,7 @@ LRESULT CALLBACK proc(HWND h,UINT m,WPARAM w,LPARAM l){
     switch(m){
     case WM_CREATE:{
         win=h;scale=float(GetDpiForWindow(h))/96;fieldBrush=CreateSolidBrush(RGB(9,15,32));const Settings d=discover();
-        eRoom=edit(0,load(L"room",new_code()));eAddr=edit(1,load(L"address",d.address));ePort=edit(2,load(L"port",d.port),ES_NUMBER);lan=load(L"lan",L"0")==L"1";internet=load(L"internet",L"0")==L"1";missions=load(L"missions",L"0")==L"1";eName=edit(8,load(L"name",L""));SendMessageW(eName,EM_SETLIMITTEXT,16,0);SendMessageW(eRoom,EM_SETLIMITTEXT,25,0);SendMessageW(eAddr,EM_SETLIMITTEXT,15,0);SendMessageW(ePort,EM_SETLIMITTEXT,5,0);
+        eRoom=edit(0,load(L"room",new_code()));eAddr=edit(1,load(L"address",d.address));ePort=edit(2,load(L"port",d.port),ES_NUMBER);lan=load(L"lan",L"0")==L"1";internet=load(L"internet",L"0")==L"1";missions=load(L"missions",L"0")==L"1";eName=edit(8,load(L"name",L""));SendMessageW(eName,EM_SETLIMITTEXT,16,0);SendMessageW(eRoom,EM_SETLIMITTEXT,25,0);SendMessageW(eAddr,EM_SETLIMITTEXT,120,0);SendMessageW(ePort,EM_SETLIMITTEXT,5,0);
         game=load(L"game",L"sly2")==L"sly3"?Game::three:Game::two;
         const fs::path found[]{find_iso(d.root,Game::two),find_iso(d.root,Game::three),d.install,d.root};const wchar_t* k[]{L"iso",L"iso3",L"install",L"root"};
         // The launcher's own folder always wins, so an unpacked copy never starts another one.

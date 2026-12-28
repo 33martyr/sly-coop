@@ -322,7 +322,7 @@ class Runtime {
     void pause(bool on){if(on&&!g_fSpawnersPaused)g_fSpawnersPaused=paused_=true;else if(!on&&paused_)g_fSpawnersPaused=paused_=false;}
     void unbind(bool world_gone){
         if(!world_gone&&sw_&&sw_==g_psw&&sw_->serial==serial_)for(auto& [id,e]:guards_)if(e.owner!=self_&&!e.dead&&live(e.lo))to_local(e,0);
-        cops::reset();loot::active=false;loot::reset();things::active=false;things::reset();
+        lastSeen_={};cops::reset();loot::active=false;loot::reset();things::active=false;things::reset();
         guards_.clear();byLo_.clear();retry_.clear();heard_={};heroes_={};sentHero_=0;lives_={};lifeAt_=0;near_=-1;baseline_.reset();sentClues_.reset();sentTasks_.reset();host_.reset();
         taskPrev_.clear();asked_.clear();compared_=false;grouped_=false;pause(false);sw_=nullptr;serial_=world_=0;
     }
@@ -539,9 +539,12 @@ public:
         const auto i=byLo_.find(lo);if(i==byLo_.end()||sw_!=g_psw||!motor_)return false;
         const Entry& e=guards_.at(i->second);if(e.owner!=self_&&!e.dead)return true;
         const auto* c=motor_->context();if(!c)return false;const auto at=PosLoWorld(const_cast<LO*>(lo));
-        for(U8 s=0;s<max_slots;++s)if(s!=self_&&c->peers[s])if(const auto o=peer_pos(*motor_,s);o&&dist(*o,at)<5000.f)return true;
+        // A hiccup in the connection must not cost a friend their guard: the last place we saw them counts for five seconds.
+        const U64 now=mo::bus::steady_ms();
+        for(U8 s=0;s<max_slots;++s)if(s!=self_&&c->peers[s]){if(const auto o=peer_pos(*motor_,s))lastSeen_[s]={*o,now};if(lastSeen_[s].second&&now-lastSeen_[s].second<5000&&dist(lastSeen_[s].first,at)<5000.f)return true;}
         return false;
     }
+    mutable std::array<std::pair<glm::vec3,U64>,max_slots> lastSeen_{};
     void before_world(){build::reset(nullptr,true);buildSw_=nullptr;unbind(true);}   // before the engine destroys the old world
     void step_chat(mo::Runtime& motor,const slycoop::bus05469::SessionContext& c,const Header& h,U64 now){
         auto& r=chat::room;std::array<bool,max_slots> here{};for(unsigned s=0;s<max_slots;++s)here[s]=bool(c.peers[s]);
