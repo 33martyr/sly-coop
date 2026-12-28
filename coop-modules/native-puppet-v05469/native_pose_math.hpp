@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Sly2 Open Co-op contributors
 #pragma once
 // Shared pure native-transform math for real ALO records and asset-free synthetic XF fixtures.
 #include "../avatar-v05469/skin.hpp"

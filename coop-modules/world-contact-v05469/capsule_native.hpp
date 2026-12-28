@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Sly2 Open Co-op contributors
 #pragma once
 // Private source-only native integration with actual R12 Runtime and exact native pickup/terrain types.
 // Must run AFTER host native physics. NO game execution, default capability changes, or arbitrary coordinate writes.

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Sly2 Open Co-op contributors
 #pragma once
 #ifndef UNICODE
 #define UNICODE
@@ -108,8 +110,8 @@ inline std::optional<fs::path> canonical(const fs::path& p,bool is_dir){
 enum class Game{two=2,three=3};
 struct GameInfo{const wchar_t* name;const wchar_t* title;const wchar_t* exe;const wchar_t* dev;const wchar_t* id;const wchar_t* profile;const char* boot;const wchar_t* disc;const char* sha;const wchar_t* room;};
 inline const GameInfo& info(Game g){
-    static const GameInfo two{L"Sly 2",L"Sly 2: Band of Thieves",L"Sly2-Release.exe",L"dist/sly2-r23",L"sly2",L"coop","SCES_525.29",L"SCES-52529",GAME2_SHA256,L""};
-    static const GameInfo three{L"Sly 3",L"Sly 3: Honour Among Thieves",L"Sly3-Release.exe",L"dist/sly3-r23",L"sly3",L"sly3","SCES_534.09",L"SCES-53409",GAME3_SHA256,L"S3-"};
+    static const GameInfo two{L"Sly 2",L"Sly 2: Band of Thieves",L"Sly2-Release.exe",L"dist/sly2-r24",L"sly2",L"coop","SCES_525.29",L"SCES-52529",GAME2_SHA256,L""};
+    static const GameInfo three{L"Sly 3",L"Sly 3: Honour Among Thieves",L"Sly3-Release.exe",L"dist/sly3-r24",L"sly3",L"sly3","SCES_534.09",L"SCES-53409",GAME3_SHA256,L"S3-"};
     return g==Game::three?three:two;
 }
 // The game beside the launcher ("game"), or in the project this was built from ("dist").
@@ -134,9 +136,13 @@ inline W player_name(const W& in){
     W v(in.size()*3+1,0),o;const int n=FoldStringW(MAP_COMPOSITE,in.c_str(),int(in.size()),v.data(),int(v.size()));v.resize(std::size_t(std::max(n,0)));   // a letter without its accent
     for(wchar_t c:v)if(c>=32&&c<127&&o.size()<16&&!(o.empty()&&c==L' '))o+=c;while(!o.empty()&&o.back()==L' ')o.pop_back();while(!o.empty()&&o.front()==L' ')o.erase(0,1);return o;}
 inline W role_name(Role r){switch(r){case Role::host:return L"host";case Role::guest:return L"guest";default:return L"ui";}}
+// Co-op's own progress: one for the missions and one for free roam (Sly 3's free roam starts complete and keeps nothing).
+inline W progress_kind(Game g,bool missions){return missions?L"missions":g==Game::two?L"free":L"";}
+inline bool has_progress(const fs::path& root,Game g,bool missions){const W k=progress_kind(g,missions);return !k.empty()&&file(root/L"local"/L"profiles"/info(g).profile/L"Saves"/(L"coop-"+k));}
 struct Settings{
     Game game=Game::two;Role role=Role::ui;W room=L"PARIS-R11",address=L"127.0.0.1",port=L"42950";W name;bool lan=false,missions=false,internet=false;
     fs::path iso,root,install;
+    bool fresh=false;   // start over instead of going on from the kept progress
 };
 inline W reg(HKEY k,const wchar_t* path,const wchar_t* name){
     wchar_t b[1024]{};DWORD n=sizeof b-sizeof(wchar_t);
@@ -243,6 +249,7 @@ inline PlanResult make_plan(const Settings& s){
         p.environment.insert({{L"S2COOP_ROLE",role_name(s.role)},{L"S2COOP_ROOM",room},{L"S2COOP_ADDRESS",s.address},{L"S2COOP_MOTOR_PORT",std::to_wstring(*port)},{L"S2COOP_MOTOR_SPAWN_ALIGN",L"1"}});
         if(ip!=IP::loopback)p.environment[L"S2COOP_MOTOR_LAN"]=L"1";
     }
+    if(const W k=progress_kind(s.game,s.missions);!k.empty()){p.environment[L"S2COOP_SAVE"]=k;if(!s.fresh)p.environment[L"S2COOP_CONTINUE"]=L"1";}
     // Straight into Paris (Sly 3: Venice), everything completed or with the first mission ready. The engine writes no saves in such a run.
     p.arguments={p.application.native(),L"--data-dir",data->native(),L"--renderer",L"opengl"};
     for(const wchar_t* t:s.game==Game::three?std::vector<const wchar_t*>{L"--world",L"3",s.missions?nullptr:L"--mod-free-roam"}:std::vector<const wchar_t*>{L"--world",L"2",L"--map-state",s.missions?L"before:1760":L"complete"})if(t)p.arguments.push_back(t);

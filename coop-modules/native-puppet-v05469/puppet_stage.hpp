@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Sly2 Open Co-op contributors
 #pragma once
 #include "game/sly3.h"
 // Independently scoped opt-in native neutral avatar staging for the admitted SessionBus.
@@ -25,6 +27,7 @@ using avatar05469::Motion;
 struct VisualSample {
     bus::Identity source{};
     std::uint64_t sample{},host_tick{}; // actual visual source sequence and current accepted host tick
+    std::uint64_t shown{};   // smooth.hpp: every picture between two samples is a place of its own
     Root root{};
     Motion motion=Motion::idle;
     std::optional<RootSample> canonical; // host-owned simulation ONLY, never a peer claim
@@ -200,7 +203,7 @@ public:
                !scope.admits(Identity::from_bus(v.source),c->world,serial_)){if(i<8)fail_reason[i]="sample_scope";continue;}
             auto id=Identity::from_bus(v.source);auto& p=peers_[i];
             // Canonical QA route uses exclusively independent host body; observation can only veto.
-            RootSample root{v.sample,v.host_tick,v.root.origin.x,v.root.origin.y,v.root.origin.z,v.root.yaw,
+            RootSample root{v.shown?v.shown:v.sample,v.host_tick,v.root.origin.x,v.root.origin.y,v.root.origin.z,v.root.yaw,
                             75.,v.motion==Motion::idle||v.motion==Motion::walk||v.motion==Motion::run,false};
             const bool qa=!v.appearance&&candidate_&&scope.self.slot==0&&v.self_sweep_excluded&&v.canonical&&
                 v.canonical->valid()&&v.canonical->host_validated&&v.canonical->grounded&&

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Sly2 Open Co-op contributors
 #pragma once
 #include "game/sly3.h"
 // Explicit neutral native ALO/skin/pose experiment for the pinned SafeHouse 0.5.469 source.

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Sly2 Open Co-op contributors
 #pragma once
 #include "game/sly3.h"
 // Local model source, no game asset fetch; clone consumes native records/skin references read-only.
@@ -137,6 +139,7 @@ inline std::optional<ModelView> capture(SW* sw,ca::Character c,const SCENE* nati
                 if(!FGlobBoneMatricesOf(binds,int(bidx),&scene.aamatBone[k])||scene.aamatBone[k].size()!=group.size())return {};
                 any_skin|=drawable;if(drawable)++pr.skin_groups;
             }
+            any_skin|=drawable&&ref->kept();   // the flying guard is all rigid pieces
             scene.afVisible[k]=drawable?1:0;
         }
         out.scenes.push_back(std::move(scene));out.parts.push_back({a,&out.scenes.back(),binds});

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Sly2 Open Co-op contributors
 #pragma once
 // Original R12 private source experiment. The only possible pickup centre is the host-simulated Body.
 // A reported native root is a deny-only consistency check, NEVER the source of a gameplay contact.

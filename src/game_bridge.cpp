@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Sly2 Open Co-op contributors
 #include "game_bridge.hpp"
 #include "net_transport.hpp"
 #include <algorithm>

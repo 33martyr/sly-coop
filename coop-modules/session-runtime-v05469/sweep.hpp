@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Sly2 Open Co-op contributors
 #pragma once
 // Original conservative vertical-capsule sweeps. No borrowed implementation.
 // The BSP is read via a tiny view; no writes to engine geometry or its contact caches.

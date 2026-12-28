@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Sly2 Open Co-op contributors
 #pragma once
 // Complete local model skeleton catalog and exact joint-key gate for the visual-only pilot.
 #include "../native-model-v05469/model_catalog.hpp"

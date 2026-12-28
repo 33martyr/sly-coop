@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Sly2 Open Co-op contributors
 #include "launcher_core.hpp"
 #include <iostream>
 #include <fstream>
@@ -15,7 +17,7 @@ std::string iso_with(const std::string& boot){   // a very small ISO 9660 image 
 }
 void path_fixture(const fs::path& where){
     const auto f=where/L"fixture paths (Falcão テスト)";std::error_code e;fs::remove_all(f,e);
-    put(f/L"Mod"/L"game"/L"Sly2-Release.exe");put(f/L"Mod"/L"game"/L"Sly3-Release.exe");put(f/L"Dev"/L"dist"/L"sly2-r23"/L"Sly2-Release.exe");
+    put(f/L"Mod"/L"game"/L"Sly2-Release.exe");put(f/L"Mod"/L"game"/L"Sly3-Release.exe");put(f/L"Dev"/L"dist"/L"sly2-r24"/L"Sly2-Release.exe");
     for(auto n:{L"Sly2-Release.exe",L"SDL2.dll",L"avcodec-61.dll",L"avutil-59.dll",L"swscale-8.dll",L"libc++.dll",L"libunwind.dll",L"libwinpthread-1.dll"})put(f/L"Safe House"/L"bin"/n);
     const auto eu=iso_with("SCES_525.29"),us=iso_with("SCUS_973.16");
     const auto inst=f/L"Safe House"/L"data"/L"installations";put(f/L"Safe House"/L"portable.txt");const auto d2=inst/L"sly2";
@@ -34,7 +36,8 @@ void path_fixture(const fs::path& where){
         std::ifstream q(f/L"user"/L"Saves"/L"slot.bin");std::string t;q>>t;check(t=="save","SafeHouse's saves untouched");
         put(f/L"plain");p.profiles=f/L"plain";Profile bad(p);check(!bad.error().empty(),"unwritable folder is explained");}
     {auto q=s;q.role=Role::guest;q.lan=true;q.address=L"81.2.69.142";auto z=make_plan(q);check(z.plan&&z.plan->environment[L"S2COOP_ADDRESS"]==L"81.2.69.142"&&z.plan->environment[L"S2COOP_MOTOR_LAN"]==L"1","guest over the internet");q.lan=false;check(!make_plan(q).plan,"only when switched on");q.lan=true;q.role=Role::host;check(!make_plan(q).plan,"a host uses their own address");}
-    s.name=L"  Falc\u00e3o Silva o Grande Ladrao ";r=make_plan(s);check(r.plan&&r.plan->environment[L"S2COOP_NAME"]==L"Falcao Silva o G","name cleaned");s.name=L"";r=make_plan(s);check(r.plan&&!r.plan->environment.contains(L"S2COOP_NAME"),"no name");
+    s.name=L"  Falc\u00e3o Silva o Grande Ladrao ";r=make_plan(s);check(r.plan&&r.plan->environment[L"S2COOP_NAME"]==L"Falcao Silva o G","name cleaned");{auto k=s;k.missions=true;auto q=make_plan(k);check(q.plan&&q.plan->environment[L"S2COOP_SAVE"]==L"missions"&&q.plan->environment[L"S2COOP_CONTINUE"]==L"1","goes on");k.fresh=true;q=make_plan(k);check(q.plan&&q.plan->environment[L"S2COOP_SAVE"]==L"missions"&&!q.plan->environment.contains(L"S2COOP_CONTINUE"),"starts over");k.missions=false;q=make_plan(k);check(q.plan&&q.plan->environment[L"S2COOP_SAVE"]==L"free","free roam kept apart");check(progress_kind(Game::three,false).empty()&&!has_progress(L"Z:/none",Game::two,true),"nothing kept yet");}
+    s.name=L"";r=make_plan(s);check(r.plan&&!r.plan->environment.contains(L"S2COOP_NAME"),"no name");
     s.missions=true;r=make_plan(s);check(r.plan&&has(*r.plan,L"before:1760"),"missions start");
     s.role=Role::host;r=make_plan(s);check(r.plan&&r.plan->environment[L"S2COOP_ROLE"]==L"host"&&r.plan->environment[L"S2COOP_ROOM"]==s.room&&!r.plan->environment.contains(L"S2COOP_MOTOR_LAN"),"host plan");
     s.role=Role::guest;s.address=L"192.168.10.5";check(err(L"other PCs"),"another PC needs opt-in");s.lan=true;r=make_plan(s);check(r.plan&&r.plan->environment[L"S2COOP_MOTOR_LAN"]==L"1","opt-in accepted");

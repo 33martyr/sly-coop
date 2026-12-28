@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Sly2 Open Co-op contributors
 // Original independent session layer for the pinned SafeHouse 0.5.469 adapter.
 // No game headers, EOS, original mod packets or private service endpoints.
 #pragma once
@@ -16,7 +18,7 @@ using Bytes=std::vector<std::uint8_t>;
 inline constexpr unsigned slots=8;
 inline constexpr std::uint8_t no_slot=255;
 inline constexpr unsigned channel_count=11;
-inline constexpr std::uint16_t wire_version=19;   // R19: packed joints, new share messages
+inline constexpr std::uint16_t wire_version=20;   // R24: guards and bosses as players
 inline constexpr std::uint32_t native_build=50469;
 inline constexpr std::size_t max_data=8192, max_messages=128, max_inbox_bytes=256*1024;
 inline constexpr std::uint64_t heartbeat_ms=250, deadline_ms=10000;   // a loading screen on a slow PC is not a lost player

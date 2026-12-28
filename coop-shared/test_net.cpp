@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Sly2 Open Co-op contributors
 // The room door: right and wrong codes, guessing, kick, ban, the room list. Only this PC (127.0.0.1).
 #include "session-bus-v05469/tcp_bus.hpp"
 #include <cstdio>

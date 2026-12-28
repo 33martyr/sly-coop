@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Sly2 Open Co-op contributors
 #pragma once
 // Player combat for both games. A friend's body is solid here, so this game's own attacks touch it like any other
 // thing; the touch is passed to the friend's game, whose own damage code answers it. The host's PvP switch rules.

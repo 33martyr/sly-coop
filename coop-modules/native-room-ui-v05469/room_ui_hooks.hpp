@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Sly2 Open Co-op contributors
 #pragma once
 // Thin hook indirection between joy.cpp and the game-loop-owned NativeRoomUi.
 #include "native.hpp"

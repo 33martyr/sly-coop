@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Sly2 Open Co-op contributors
 #pragma once
 #include "game/sly3.h"
 // Separate R10 SessionBus native runtime candidate. Loopback-only; no legacy presence/clue/mission transport.

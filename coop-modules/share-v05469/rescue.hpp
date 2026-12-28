@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Sly2 Open Co-op contributors
 #pragma once
 // Rescuing a downed friend in a mission: the rules alone, no engine types. Each game decides about its own player:
 // the downed one keeps its own clock, the helper measures its own hold, and both tell the room.

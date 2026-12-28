@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Sly2 Open Co-op contributors
 #pragma once
 // Text chat, player names and notices ("Ana joined"). No engine types: the window feeds keys, the room carries lines.
 #include "share-v05469/wire.hpp"

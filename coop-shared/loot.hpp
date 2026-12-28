@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Sly2 Open Co-op contributors
 #pragma once
 // Shared loot: what falls in one game falls in all, and what one player picks up is gone for all.
 // The money goes to the player who picked it up: everyone has their own purse.

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Sly2 Open Co-op contributors
 // The joint packing: exact keys, small error, refuses damage.
 #include "session-runtime-v05469/skeleton_pose.hpp"
 #include <cstdio>

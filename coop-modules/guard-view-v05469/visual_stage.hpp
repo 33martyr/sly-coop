@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Sly2 Open Co-op contributors
 #pragma once
 // Source-only, read-only visual staging from the guest's own installed model assets.
 // No game actor, AI state, script, pocket table, collision or source SCENE is changed.

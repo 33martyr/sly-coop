@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Sly2 Open Co-op contributors
 #pragma once
 #include "game/sly3.h"
 // Independent local-only selection schema. These are logical IDs, never remote
@@ -21,7 +23,11 @@ inline std::optional<Choice> choice(Id id) {
     case sly:return Choice{id,Kind::hero,-1,S3CID(0x35),24};
     case bentley:return Choice{id,Kind::hero,-1,S3CID(0x37),25};
     case murray:return Choice{id,Kind::hero,-1,S3CID(0x36),26};
-    default:
+    default:   // Sly 3's guards and bosses (pcguard.cpp)
+        if(id>=first_extra&&id<=last_extra){
+            const int index=int(id-first_extra)+4;
+            return Choice{id,index>=first_boss?Kind::boss:Kind::guard,index,S3CID(0x35),24};
+        }
         return {};
     }
 }

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Sly2 Open Co-op contributors
 #pragma once
 // Narrow compile-time checked integration seam to the current SessionBus.
 // Source-only. No second bus or transport connection.

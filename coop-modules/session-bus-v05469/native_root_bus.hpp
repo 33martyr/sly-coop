@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Sly2 Open Co-op contributors
 // R9 Sync migration fixture: one SessionBus identity for native observational
 // roots and separately authorized legacy control commands. Not an engine hook.
 #pragma once

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Sly2 Open Co-op contributors
 #pragma once
 #include "game/sly3.h"
 // Shared clues, guards and tasks over the room's one connection. Included once, by game.cpp, on the game thread.

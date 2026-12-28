@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Sly2 Open Co-op contributors
 #pragma once
 // Original, engine-independent rules for an optional Cops n Robbers-style
 // game mode. This is not a reconstruction of another mod's protocol or code.

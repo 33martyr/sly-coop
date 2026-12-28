@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Sly2 Open Co-op contributors
 #pragma once
 // Original private R12 adapter: one existing Bus, no extra socket or capability advertisement.
 // A guest can ask for fresh snapshots only. No guest world-coordinate, pickup, AI or damage command.

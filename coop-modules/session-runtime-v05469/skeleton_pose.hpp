@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Sly2 Open Co-op contributors
 #pragma once
 // Independent real-time skeleton transform packet ("BSP1") for SessionBus Channel::pose.
 // Transfers each player's own root-relative XF::matWorld transforms so remote NativePuppet

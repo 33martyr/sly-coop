@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Sly2 Open Co-op contributors
 #pragma once
 // The missions of both games behind one face: a job is made of steps (tasks) with a state:
 // -1 none, 0 locked, 1 available, 2 done, 3 done and closed (4 asks the engine to start it).

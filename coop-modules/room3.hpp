@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Sly2 Open Co-op contributors
 #pragma once
 // Sly 3 co-op, first step: two to eight games in one room, each player's body shown in the others' games.
 // game.cpp owns one Room and calls it from the main loop. Without S2COOP_ROLE it does nothing.

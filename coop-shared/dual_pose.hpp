@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Sly2 Open Co-op contributors
 #pragma once
 // Sly 2's dual canes: the poses. Moves of the left hand are the game's own moves mirrored through Sly's middle plane.
 #include "engine.hpp"

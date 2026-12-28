@@ -2,6 +2,11 @@
 
 Everything in the [README](../README.md) works with two or three games on one PC, checked by automatic tests for both games.
 
+In the code, coming in R24:
+- Both games: friends no longer blink while they move (new in R23).
+- Co-op progress is kept: coins, purchases, finished missions and the map. A mission left half-way starts again. Sly 3's free roam starts complete and keeps nothing.
+- Play as guards and bosses: 22 in Sly 2; 26 and Carmelita in Sly 3. Friends see them, with their colours, and feel their blows. Some names of Sly 3's guards are only descriptions. Four of its models are left out because they do not show properly.
+
 New in R23:
 - Both games: friends move smoothly. Their places were drawn as they arrived, about 30 times a second; now they are shown about 0.1 s late and without steps.
 - Sly 2: the dual canes' moves follow Bandwidth of Thieves. Square: quick swings, one hand and then the other, that wear a guard down. Three swings, then Triangle: a spin on the move. Triangle again: the torpedo. Triangle alone: a strong blow. Circle while running: a roll.
@@ -16,8 +21,7 @@ Fixed in R21:
 - A guard you are dealing with no longer disappears when the connection stutters or the host looks away.
 
 ## Still missing compared with the original mod
-- Carmelita in Sly 3; belt logos, masks, clothing shop.
+- Belt logos, masks, clothing shop.
 - DJ table and TVs. Public room list on the internet (the list covers the home network only).
 - Cutscenes: hiding everyone but the starter; one mission end for everybody.
-- Keeping co-op progress after closing the game.
 - Never tried: two real PCs, internet play, opening a port on a real router.

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Sly2 Open Co-op contributors
 #pragma once
 // The object builder. End opens it. Any still object of this map can be put anywhere, in any size, solid for everyone;
 // it can bounce players or carry them from pad 1 to 2 and 3 to 4; lights have a colour. The layout can be kept.

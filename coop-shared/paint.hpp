@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Sly2 Open Co-op contributors
 #pragma once
 // Colours for every character of both games. A part is found by its original colour (Sly's blue, Bentley's green...),
 // so no texture has to be known in advance. Without engine types: testable alone.
@@ -8,7 +10,8 @@
 #include <span>
 #include <string_view>
 namespace slycoop::paint {
-enum class Who:std::uint8_t{none,sly,bentley,murray,carmelita};
+enum class Who:std::uint8_t{none,sly,bentley,murray,carmelita,guest};   // guest and up: the guards and bosses, one each
+inline constexpr unsigned guests_most=31;
 struct Tint{std::uint8_t r{},g{},b{},strength{};bool operator==(const Tint&)const=default;};
 // hue in degrees (lo may be above hi: over the red end), saturation and brightness 0..1
 struct Range{float lo,hi,sat0,sat1,val0,val1;};
@@ -21,6 +24,9 @@ inline std::span<const Part> parts(Who w){
     static constexpr Part bentley[]{{"skin","Skin",{70,165,.18f,1,.18f,1}},{"clothes","Vest, tie and helmet",{20,69,.15f,1,.18f,1}},{"blue","Bow tie and trim",{180,260,.25f,1,.15f,1}},{"red","Red parts",{340,19,.4f,1,.2f,1}},{"dark","Dark parts",{0,360,0,1,0,.17f}}};
     static constexpr Part murray[]{{"skin","Skin",{290,20,.10f,.60f,.35f,1}},{"clothes","Shirt, scarf and mask",{170,260,.25f,1,.12f,1}},{"gold","Gloves and buckle",{30,64,.40f,1,.3f,1}},{"red","Gloves and shoes",{340,20,.61f,1,.2f,1}},{"dark","Dark parts",{0,360,0,1,0,.17f}}};
     static constexpr Part carmelita[]{{"clothes","Jacket and skirt",{185,260,.25f,1,.12f,1}},{"fur","Fur",{12,40,.35f,1,.3f,1}},{"gold","Boots and gold",{41,64,.35f,1,.3f,1}},{"red","Red parts",{330,11,.4f,1,.2f,1}},{"dark","Dark parts",{0,360,0,1,0,.17f}}};
+    // Guards and bosses have no parts in common but their colours.
+    static constexpr Part guest[]{{"red","Red parts",{335,18,.35f,1,.15f,1}},{"gold","Brown and yellow parts",{18,68,.28f,1,.15f,1}},{"green","Green parts",{68,165,.2f,1,.12f,1}},{"clothes","Blue parts",{165,262,.2f,1,.12f,1}},{"purple","Purple and pink parts",{262,335,.2f,1,.12f,1}},{"fur","White and grey parts",{0,360,.0f,.2f,.35f,1}}};
+    if(w>=Who::guest&&unsigned(w)<unsigned(Who::guest)+guests_most)return guest;
     switch(w){case Who::sly:return sly;case Who::bentley:return bentley;case Who::murray:return murray;case Who::carmelita:return carmelita;default:return {};}
 }
 // Ready-made outfits, by part name, so one list dresses everybody.

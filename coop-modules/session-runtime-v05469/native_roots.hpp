@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Sly2 Open Co-op contributors
 #pragma once
 // Original native-root observation sidecar carried by the SAME authenticated motor transport.
 // Never use these client observations to authorize gameplay, contacts, mission changes or damage.

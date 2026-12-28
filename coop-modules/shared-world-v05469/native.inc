@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Sly2 Open Co-op contributors
 #include "game/sly3.h"
 // Compiled at the end of the pinned pickup.cpp to keep native pickup/proxy tables private.
 // Shared world registry remains transport-neutral; actual host native validation happens on the game thread.

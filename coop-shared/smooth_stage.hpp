@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Sly2 Open Co-op contributors
 #pragma once
 // The shown place and pose of each friend's body (smooth.hpp), for whoever they play.
 #include "smooth.hpp"
@@ -24,6 +26,7 @@ inline void show(std::vector<slycoop::puppet05469::VisualSample>& samples){
         const std::uint64_t key=(std::uint64_t(v.source.generation)<<24)^(std::uint64_t(v.source.world_epoch)<<8)^(v.appearance?1u+unsigned(v.appearance->appearance.character):0u)^(std::uint64_t(1)<<63);
         const Place raw{{v.root.origin.x,v.root.origin.y,v.root.origin.z},v.root.yaw};f.take(key,v.sample,now,raw);if(v.skeleton)f.pose.add(v.skeleton->sample,now,*v.skeleton);
         const double t=f.when(now);const Place *a,*b;float u;if(!f.place.around(t,a,b,u))continue;const Place p=between(*a,*b,u);
+        static std::uint64_t pictures=0;v.shown=++pictures;
         v.root.origin={p.at[0],p.at[1],p.at[2]};v.root.yaw=p.yaw;for(std::size_t k=0;k<3;++k)lag[i][k]=p.at[k]-raw.at[k];
         const Frame *x,*y;if(v.skeleton&&f.pose.around(t,x,y,u)){const auto sample=v.skeleton->sample;Frame s=between(*x,*y,u);s.sample=sample;v.skeleton=std::move(s);}
         if(static const bool tr=std::getenv("S2COOP_SMOOTH_TRACE")!=nullptr;tr)std::fprintf(stderr,"[Smooth] %u %.1f raw %.1f %.1f shown %.1f %.1f late %.0f\n",i,now,raw.at[0],raw.at[1],p.at[0],p.at[1],f.delay);}

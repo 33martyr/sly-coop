@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Sly2 Open Co-op contributors
 #pragma once
 // Original read-only translation-equivalence audit. Diagnostic only; never offsets/hides a real teammate.
 #include "skin.hpp"

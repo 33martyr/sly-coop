@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Sly2 Open Co-op contributors
 #pragma once
 // Original mixed-stock visual-only, same-sample native part visibility adjunct.
 // No renderer pointer, local GL handle, native object mutation, or contact authority.

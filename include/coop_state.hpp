@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Sly2 Open Co-op contributors
 #pragma once
 // Original, engine-independent co-op model. No binary plugin ABI or original-mod packets.
 #include <array>

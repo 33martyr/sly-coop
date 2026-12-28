@@ -1,4 +1,6 @@
 #!/bin/sh
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Sly2 Open Co-op contributors
 # Builds "Sly Co-op Launcher.exe". Usage: sh launcher/build.sh LLVM_MINGW_BIN OUTPUT_EXE SLY2_GAME_EXE SLY3_GAME_EXE
 set -e
 here=$(cd "$(dirname "$0")" && pwd)

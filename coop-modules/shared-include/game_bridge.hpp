@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Sly2 Open Co-op contributors
 #pragma once
 // Original, opt-in, read-only engine presence bridge. Not the plugin ABI of any other mod.
 #include "coop_state.hpp"

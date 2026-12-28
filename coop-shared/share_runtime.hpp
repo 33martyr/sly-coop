@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Sly2 Open Co-op contributors
 #pragma once
 #include "engine.hpp"
 #include "jobs.hpp"
@@ -13,12 +15,13 @@
 #include "build.hpp"
 #include "chat.hpp"
 #include "cops.hpp"
+#include "save.hpp"
 #include "dual.hpp"
 #include "platform.h"
 #include "pccharacter.h"
 #include "pcloader.h"
 extern bool g_fCoopGuests;   // pcloader.cpp
-#define COOP_GUESTS (!COOP_SLY3)   // the table of other characters is Sly 2's
+#define COOP_GUESTS 1   // Sly 3's table is ours (pcguard.cpp)
 #include "session-runtime-v05469/runtime.hpp"
 #include "sly.h"
 #include "activate.h"
@@ -258,7 +261,7 @@ class Runtime {
             for(const char* q=test;q;q=std::strchr(q,';')?std::strchr(q,';')+1:nullptr){int oid=0;unsigned at=0;
                 if(std::sscanf(q,"%d@%u",&oid,&at)==2&&at==steps_){const bool ok=become(sw,oid);std::fprintf(stderr,"[Share] becomes %d: %d\n",oid,int(ok));return;}}
         if(hero&&!keep_)own_=cur->oid;
-        const U8 code=cid==COOPCID(0x35)&&IdefPcCharPuppet()>=0&&IdefPcCharPuppet()<3?U8(0x61+IdefPcCharPuppet()):U8(cid);
+        const U8 code=cid==COOPCID(0x35)&&IdefPcCharPuppet()>=0&&IdefPcCharPuppet()<35?U8(0x61+IdefPcCharPuppet()):U8(cid);
         if(h&&hero&&(sentHero_!=code||now-heroAt_>=500)&&motor.share_send(encode_hero(*h,code))){sentHero_=code;heroAt_=now;}
         if(!keep_)return;
         const bool free=hero&&NPoEnabled(cur)==1&&g_grfjoyLock==0&&g_gamepause.c78==0&&g_gamepause.c7C==0&&jobs::unpaused()&&quiet()&&g_transition.wipes==WIPES_Idle&&!FCutsceneActive()&&!FMenuShown();
@@ -482,7 +485,7 @@ public:
             float x=(q.x/std::max(std::fabs(q.w),1.f)-g_display.uiOffset.x)/g_display.uiScale.x,y=(q.y/std::max(std::fabs(q.w),1.f)-g_display.uiOffset.y)/g_display.uiScale.y;
             const bool front=q.w>0;if(!front){x=x<0?1.f:-1.f;y=-.2f;}   // behind: at the edge to turn to
             x=std::clamp(320.f*(1.f+x),60.f,580.f);y=std::clamp(224.f*(1.f-y),70.f,360.f);
-            const int left=(l.left+999)/1000;const char* who=hero_of(s)==COOPCID(0x36)?"MURRAY":hero_of(s)==COOPCID(0x37)?"BENTLEY":hero_of(s)>=0x61?"CARMELITA":"SLY";
+            const int left=(l.left+999)/1000;const char* who=hero_of(s)==COOPCID(0x36)?"MURRAY":hero_of(s)==COOPCID(0x37)?"BENTLEY":hero_of(s)>=0x65?"A GUARD":hero_of(s)>=0x61?"CARMELITA":"SLY";
             panel(x-42.f,y-40.f,x+42.f,y-4.f,{30,4,4,112});panel(x-42.f,y-40.f,x+42.f,y-37.5f,red);
             const glm::vec2 tip[]={{x-7.f,y-4.f},{x+7.f,y-4.f},{x,y+4.f}};g_hud.FillScreenTris(tip,3,red,under);
             std::snprintf(t,sizeof t,"REVIVE  %d",left);text(t,x,y-34.f,13.f,red);
@@ -509,7 +512,7 @@ public:
         g_hud.Flush(width,height);
     }
     Runtime(){current=this;}
-    ~Runtime(){current=nullptr;pause(false);}
+    ~Runtime(){save::finish();current=nullptr;pause(false);}
     Runtime(const Runtime&)=delete;Runtime& operator=(const Runtime&)=delete;
     int hero_of(unsigned slot)const{return slot<max_slots&&heroes_[slot]?heroes_[slot]:COOPCID(0x35);}
     bool mirrored(GUARD* pg){
@@ -566,11 +569,17 @@ public:
         static const char* test=std::getenv("S2COOP_TESTWHO");if(test){unsigned w=0,at=0;if(std::sscanf(test,"%u@%u",&w,&at)==2&&steps_==at)looks::wanted=int(w);}   // tests
         looks::guests=COOP_GUESTS;if(!sw||!looks::guests)return;
         g_fCoopGuests=looks::wanted>0||enabled();
+        if(COOP_SLY3&&looks::wanted&&looks::wanted<5)looks::wanted=0;
         const int have=IdefPcCharPuppetWanted()>=0?IdefPcCharPuppetWanted():IdefPcCharPuppet(),want=looks::wanted-1;
-        if(have==want||have>2||sw!=g_psw||g_transition.fPending)return;
-        const U64 now=mo::bus::steady_ms();if(now<guestAt_)return;guestAt_=now+1000;RequestPcCharPuppet(sw,want);std::fprintf(stderr,"[Share] plays as %d\n",want);
+        if(looks::guest_list.size()==1&&CPcCharDefs()==35){   // SafeHouse's table; the same model in a later episode is one character
+            if(COOP_SLY3){looks::carmelita_at=4;looks::police=5;}else looks::guest_list.insert(looks::guest_list.end(),{{1,"Carmelita"},{2,"Carmelita (snow)"},{3,"Carmelita (dress)"}});
+            for(int i=4;i<35;++i){const auto& d=PcCharDef(i);bool twice=false;for(int k=4;k<i;++k)twice|=PcCharDef(k).oid==d.oid&&PcCharDef(k).iwrec==d.iwrec;if(twice||!d.pchzName)continue;
+                std::string n=d.pchzName;for(int k=4;k<35;++k)if(k!=i&&PcCharDef(k).pchzName&&n==PcCharDef(k).pchzName&&PcCharDef(k).iwrec!=d.iwrec){n+=" (episode "+std::to_string(d.iep)+")";break;}looks::guest_list.push_back({i+1,n});}
+        }
+        if(have==want||(have>2&&have!=guestAsked_)||sw!=g_psw||g_transition.fPending)return;
+        const U64 now=mo::bus::steady_ms();if(now<guestAt_)return;guestAt_=now+1000;guestAsked_=want;RequestPcCharPuppet(sw,want);std::fprintf(stderr,"[Share] plays as %d\n",want);
     }
-    U64 guestAt_{};SW* buildSw_{};U32 buildSerial_{};bool buildIn_{};
+    U64 guestAt_{};int guestAsked_=-1;SW* buildSw_{};U32 buildSerial_{};bool buildIn_{};
     // The builder works alone too. Joining somebody's room shows their things instead.
     void step_build(mo::Runtime& motor,SW* sw){
         if(!sw)return;if(sw!=buildSw_||sw->serial!=buildSerial_){build::reset(sw,true);buildSw_=sw;buildSerial_=sw->serial;}
@@ -581,11 +590,12 @@ public:
         LO* p=PloPoCurrent(sw);build::step(in?&motor:nullptr,in?&h:nullptr,sw,p&&!g_transition.fPending?p:nullptr,l>.01f?glm::vec3(d.x/l,d.y/l,0):glm::vec3(1,0,0),mo::bus::steady_ms(),!build::self);
     }
     void step(mo::Runtime& motor,SW* sw){
+        save::step(sw);
         if(!looksRead_){looksRead_=true;looks::load(cane::userDirectory()/"coop-looks.ini");
             if(const char* t=std::getenv("S2COOP_TESTLOOK")){unsigned r=0,g=0,b=0;if(std::sscanf(t,"%u,%u,%u",&r,&g,&b)==3)for(auto& l:looks::mine)l.fill({std::uint8_t(r),std::uint8_t(g),std::uint8_t(b),255});looks::file.clear();}   // tests
         }
         if(sw)if(auto w=who_is(PloPoCurrent(sw));w!=looks::Who::none){
-            if(w==looks::Who::sly&&IdefPcCharPuppet()>=0&&IdefPcCharPuppet()<3)w=looks::Who::carmelita;looks::playing=w;}
+            if(const auto g=looks::who_of(IdefPcCharPuppet());w==looks::Who::sly&&g!=looks::Who::none)w=g;looks::playing=w;}
         if(static const char* t=std::getenv("S2COOP_TESTOUTFIT");t){static looks::Who done=looks::Who::none;if(looks::playing!=done&&looks::playing!=looks::Who::none){done=looks::playing;looks::file.clear();looks::wear_outfit(std::atoi(t));}}   // tests
 #if !COOP_SLY3
         dual::way=&clear_way;dual::step(motor,sw);

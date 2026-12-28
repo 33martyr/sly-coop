@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Sly2 Open Co-op contributors
 #pragma once
 // Which engine objects are friends' solid bodies. Set by the puppets, read by the hit hook and the ground tests.
 #include <array>

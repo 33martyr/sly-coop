@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Sly2 Open Co-op contributors
 #pragma once
 // Adapter over coordinator's frozen slycoop::bus05469 Message/SessionContext shape.
 // Templates avoid pulling a changing native transport runtime into this independently tested core.

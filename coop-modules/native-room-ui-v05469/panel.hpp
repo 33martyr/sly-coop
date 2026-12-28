@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Sly2 Open Co-op contributors
 #pragma once
 // Original overlay/navigation model, independent of engine rendering or sockets.
 #include "../lobby-menu-v05469/bus_adapter.hpp"
@@ -279,7 +281,7 @@ class Panel {
         if(page_==Page::customize&&painted()){
             const auto p=paint::parts(looks::playing);if(paint_part_>p.size())paint_part_=0;
             const auto now=looks::get(paint_part_);unsigned pre=0,str=0;read_tint(now,pre,str);
-            if(looks::guests&&(looks::playing==paint::Who::sly||looks::playing==paint::Who::carmelita))r.push_back({RowId::play_as,std::string("Play as: ")+looks::guest_names[looks::wanted&3],true});
+            if(looks::guests&&(looks::playing==paint::Who::sly||looks::playing>=paint::Who::carmelita))r.push_back({RowId::play_as,std::string("Play as: ")+looks::guest_name(),true});
             {const int o=looks::outfit();r.push_back({RowId::outfit,std::string("Outfit: ")+(o<0?"My own mix":o==0?"Original":paint::outfits[o-1].name),true});}
             r.push_back({RowId::cust_region,std::string("Part: ")+(paint_part_<p.size()?p[paint_part_].label:"Name marker"),true});
             r.push_back({RowId::cust_color,std::string("Color: ")+(now.strength?kPresets[pre].name:"Original"),true});
@@ -349,7 +351,7 @@ class Panel {
     void select(RowId id,U8 slot=0){
         if(id!=RowId::kick&&id!=RowId::ban)ask_slot_=0;
         switch(id){
-        case RowId::play_as:looks::wanted=(looks::wanted+(back_?3:1))&3;looks::save();break;
+        case RowId::play_as:looks::next_guest(back_?-1:1);looks::save();break;
         case RowId::outfit:looks::wear_outfit(std::max(0,looks::outfit())+(back_?-1:1));break;
         case RowId::wardrobe:looks::place=(looks::place+(back_?2u:1u))%3u;break;
         case RowId::wardrobe_take:looks::take();break;

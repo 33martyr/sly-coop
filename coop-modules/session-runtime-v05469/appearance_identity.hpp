@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Sly2 Open Co-op contributors
 #pragma once
 // Original scoped session appearance + rig gate; no game pointers from packets.
 #include "../session-bus-v05469/session_bus.hpp"

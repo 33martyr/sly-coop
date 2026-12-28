@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Sly2 Open Co-op contributors
 #pragma once
 // Sly 2's dual canes: bought once at Bentley's laptop, switched on in Sly's gadget menu. The moves are in sly.cpp.
 #include "engine.hpp"
@@ -6,13 +8,13 @@
 #include "dual_pose.hpp"
 #include "pccharacter.h"
 #include "po.h"
+void OpenDualFriends(std::vector<LO*>& out){for(const LO* p:slycoop::body::roots)if(p)out.push_back(const_cast<LO*>(p));}
 #if !COOP_SLY3
 extern bool g_fDualCanes;   // sly.cpp: worn now
 bool OpenDualOwned(){return slycoop::looks::dual_owned;}
 void OpenDualBuy(){slycoop::looks::dual_owned=slycoop::looks::dual_on=true;slycoop::looks::save();}
 bool OpenDualOn(){return slycoop::looks::dual_owned&&slycoop::looks::dual_on;}
 void OpenDualToggle(){slycoop::looks::dual_on=!slycoop::looks::dual_on;slycoop::looks::save();}
-void OpenDualFriends(std::vector<LO*>& out){for(const LO* p:slycoop::body::roots)if(p)out.push_back(const_cast<LO*>(p));}
 void SetShopPage(int);
 namespace slycoop::dual {
 inline float(*way)(const glm::vec3&,const glm::vec3&)=nullptr;   // how much of the way is free of walls

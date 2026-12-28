@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Sly2 Open Co-op contributors
 #pragma once
 // The launcher's own network work: rooms on the home network, and asking the router to open one port while a room
 // is open (UPnP). It talks to the home network only; there is no outside service.

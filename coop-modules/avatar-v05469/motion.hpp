@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Sly2 Open Co-op contributors
 #pragma once
 #include "game/sly3.h"
 // Original, opt-in adapter for the tagged SafeHouse v0.5.469 Sly 2 engine.

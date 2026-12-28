@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Sly2 Open Co-op contributors
 #pragma once
 #include "native_jobs.hpp"
 #include "../esc-native-v05469/esc_native_hooks.hpp"

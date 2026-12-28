@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Sly2 Open Co-op contributors
 #include "coop-shared/build_wire.hpp"
 #include <random>
 using namespace slycoop::build;

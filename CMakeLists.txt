@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Sly2 Open Co-op contributors
 cmake_minimum_required(VERSION 3.20)
 project(sly2_open_coop VERSION 0.1.0 LANGUAGES CXX)
 

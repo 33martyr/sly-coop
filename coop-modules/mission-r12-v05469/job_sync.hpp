@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Sly2 Open Co-op contributors
 #pragma once
 // Independent read-only job graph catalogue + bounded Satellite Sabotage proof.
 // Uses the ONE SessionBus roster. No arbitrary peer-native OIDs/commands are executed.

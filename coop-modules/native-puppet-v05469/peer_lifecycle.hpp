@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Sly2 Open Co-op contributors
 #pragma once
 // Original session/ownership foundation; no game code, assets, packet or pointer on the wire.
 #include <array>

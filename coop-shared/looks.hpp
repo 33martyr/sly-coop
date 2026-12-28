@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Sly2 Open Co-op contributors
 #pragma once
 // What each player looks like: colours per part for every character, and the colour of their name marker.
 // Kept in the co-op profile (coop-looks.ini) and told to the room. No engine types.
@@ -7,15 +9,22 @@
 #include <filesystem>
 #include <fstream>
 #include <string>
+#include <vector>
 namespace slycoop::looks {
 using paint::Look;using paint::Tint;using paint::Who;
-inline constexpr unsigned whos=5,slots=8;inline constexpr std::uint8_t type=8;
+inline constexpr unsigned whos=5+paint::guests_most,slots=8;inline constexpr std::uint8_t type=8;
 struct Style{Who who{};Look look{};Tint name{};bool operator==(const Style&)const=default;};
 inline std::array<Look,whos> mine{};inline Tint name{};     // this player's, for every character
 inline std::array<Style,slots> friends{};                    // as they told us
 inline Who playing=Who::none;inline unsigned revision=1;      // raised by every change here
-inline int wanted=0;inline bool guests=false;                  // 0: the hero himself, 1..3: Carmelita (guests: this game can)
-inline constexpr const char* guest_names[4]={"Sly","Carmelita","Carmelita (snow)","Carmelita (dress)"};
+inline int wanted=0;inline bool guests=false;                  // 0: the hero himself, else one of guest_list (guests: this game can)
+struct Guest{int wanted;std::string name;};inline std::vector<Guest> guest_list{{0,"Sly"}};   // told by the game: SafeHouse's table of other characters
+inline std::string guest_name(){for(const auto& g:guest_list)if(g.wanted==wanted)return g.name;return "Sly";}
+inline void next_guest(int way){int at=0;const int n=int(guest_list.size());for(int i=0;i<n;++i)if(guest_list[std::size_t(i)].wanted==wanted)at=i;wanted=guest_list[std::size_t((at+way+n)%n)].wanted;}
+// SafeHouse's number of a character (0..2 Carmelita, 3 an outfit, then guards and bosses) and ours
+inline int carmelita_at=-1;   // Sly 3 has her among the guards
+inline int police=1;          // whom Cops and Robbers dresses the police as
+inline Who who_of(int index){return index<0?Who::none:index<3||index==carmelita_at?Who::carmelita:index>=4&&index-4<int(paint::guests_most)?Who(unsigned(Who::guest)+unsigned(index-4)):Who::none;}
 inline std::array<std::array<Look,whos>,3> wardrobe{};inline unsigned place=0;   // three kept looks per character
 inline bool dual_owned=false,dual_on=false;                   // Sly 2: the second cane
 inline std::filesystem::path file;
@@ -29,12 +38,15 @@ inline std::optional<Style> decode(std::span<const std::uint8_t> b){
     const auto get=[&](Tint& t){t.r=i.u<std::uint8_t>();t.g=i.u<std::uint8_t>();t.b=i.u<std::uint8_t>();t.strength=i.u<std::uint8_t>();if(!t.strength)t={};};
     for(auto& t:s.look)get(t);get(s.name);if(!i.ok||!i.b.empty()||w>=whos)return {};s.who=Who(w);return s;
 }
-inline constexpr const char* names[whos]={"","Sly","Bentley","Murray","Carmelita"};
+struct Names{std::string operator[](unsigned w)const{static constexpr const char* own[5]={"","Sly","Bentley","Murray","Carmelita"};if(w<5)return own[w];
+    for(const auto& g:guest_list)if(g.wanted==int(w)-5+5)return g.name;return "Guest";}};
+inline constexpr Names names{};
+inline std::string key_of(unsigned w){return w<5?names[w]:"guest"+std::to_string(w-5);}   // in the file
 inline void save(){
     if(file.empty())return;std::ofstream f(file,std::ios::binary);if(!f)return;char t[64];
     const auto put=[&](const std::string& k,const Tint& v){std::snprintf(t,sizeof t,"%u %u %u %u",v.r,v.g,v.b,v.strength);f<<k<<" = "<<t<<'\n';};
-    for(unsigned w=1;w<whos;++w){const auto p=paint::parts(Who(w));for(std::size_t i=0;i<p.size();++i)if(mine[w][i].strength)put(std::string(names[w])+"."+p[i].key,mine[w][i]);}
-    for(unsigned n=0;n<3;++n)for(unsigned w=1;w<whos;++w){const auto p=paint::parts(Who(w));for(std::size_t i=0;i<p.size();++i)if(wardrobe[n][w][i].strength)put("kept"+std::to_string(n+1)+"."+names[w]+"."+p[i].key,wardrobe[n][w][i]);}
+    for(unsigned w=1;w<whos;++w){const auto p=paint::parts(Who(w));for(std::size_t i=0;i<p.size();++i)if(mine[w][i].strength)put(key_of(w)+"."+p[i].key,mine[w][i]);}
+    for(unsigned n=0;n<3;++n)for(unsigned w=1;w<whos;++w){const auto p=paint::parts(Who(w));for(std::size_t i=0;i<p.size();++i)if(wardrobe[n][w][i].strength)put("kept"+std::to_string(n+1)+"."+key_of(w)+"."+p[i].key,wardrobe[n][w][i]);}
     if(name.strength)put("name",name);
     if(dual_owned)f<<"dual_canes = 1 "<<int(dual_on)<<" 0 1\n";
     if(wanted)f<<"play_as = "<<wanted<<" 0 0 1\n";
@@ -45,8 +57,8 @@ inline void load(const std::filesystem::path& from){
         if(std::sscanf(l.c_str()+e+3,"%u %u %u %u",&r,&g,&b,&s)!=4||r>255||g>255||b>255||!s||s>255)continue;
         const Tint t{std::uint8_t(r),std::uint8_t(g),std::uint8_t(b),std::uint8_t(s)};if(k=="name"){name=t;continue;}
         if(k=="dual_canes"){dual_owned=r==1;dual_on=r==1&&g==1;continue;}
-        if(k=="play_as"){wanted=r<4?int(r):0;continue;}
-        for(unsigned w=1;w<whos;++w){const auto p=paint::parts(Who(w));for(std::size_t i=0;i<p.size();++i){const auto key=std::string(names[w])+"."+p[i].key;if(k==key)mine[w][i]=t;for(unsigned n=0;n<3;++n)if(k=="kept"+std::to_string(n+1)+"."+key)wardrobe[n][w][i]=t;}}
+        if(k=="play_as"){wanted=r<=4+paint::guests_most&&r!=4?int(r):0;continue;}
+        for(unsigned w=1;w<whos;++w){const auto p=paint::parts(Who(w));for(std::size_t i=0;i<p.size();++i){const auto key=key_of(w)+"."+p[i].key;if(k==key)mine[w][i]=t;for(unsigned n=0;n<3;++n)if(k=="kept"+std::to_string(n+1)+"."+key)wardrobe[n][w][i]=t;}}
     }
 }
 inline void set(std::size_t part,const Tint& t){if(part<paint::parts(playing).size())mine[unsigned(playing)][part]=t.strength?t:Tint{};else name=t.strength?t:Tint{};++revision;save();}

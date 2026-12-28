@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Sly2 Open Co-op contributors
 #pragma once
 // Original deterministic, collision-checked placement planner. No native writes in this file.
 #include "motor.hpp"

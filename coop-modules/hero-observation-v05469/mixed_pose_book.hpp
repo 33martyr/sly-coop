@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Sly2 Open Co-op contributors
 #pragma once
 // Existing-room stock visual book. BHV1/BSP2/BVG1 are three separately bounded
 // frames; only a complete exact same-sample triplet is eligible for rendering.

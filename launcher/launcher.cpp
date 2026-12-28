@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Sly2 Open Co-op contributors
 // Sly Co-op launcher for Sly 2 and Sly 3: SafeHouse-style layout, own code and drawn artwork. Launching and checks stay in launcher_core.hpp.
 #if __has_include("game_hash.hpp")
 #include "game_hash.hpp"
@@ -16,11 +18,11 @@
 using namespace slylauncher;using namespace Gdiplus;
 namespace {
 constexpr UINT MsgOut=WM_APP+1,MsgDone=WM_APP+2,MsgUnpack=WM_APP+3,MsgRooms=WM_APP+4,MsgNote=WM_APP+5;
-enum Id{None,NavPlay,NavHost,NavJoin,NavSettings,NavLog,Quit,Play,Verify,OpenGame,OpenLogs,NewCode,CopyCode,Lan,BIso2,BIso3,BInstall,BRoot,PickIso,Start,NavOptions,Pick2,Pick3,Debug,Internet,FindRooms,Room0,Room1,Room2,EditBase=100,OptBack=200,OptNext=300};
+enum Id{None,NavPlay,NavHost,NavJoin,NavSettings,NavLog,Quit,Play,Verify,OpenGame,OpenLogs,NewCode,CopyCode,Lan,BIso2,BIso3,BInstall,BRoot,PickIso,Start,Fresh,NavOptions,Pick2,Pick3,Debug,Internet,FindRooms,Room0,Room1,Room2,EditBase=100,OptBack=200,OptNext=300};
 enum class Page{play,host,join,options,settings,log};
 struct Hot{int id;RectF r;};
 HWND win{};HWND eRoom{},eAddr{},ePort{},eName{},eLog{},ePath[4]{};HBRUSH fieldBrush{};HFONT fieldFont{},monoFont{};
-Page page=Page::play;std::vector<Hot> hots;int hover=0,down=0,focus=0;float scale=1;bool lan=false,missions=false,internet=false,seeking=false,sought=false,busy=false,playing=false;Game game=Game::two;
+Page page=Page::play;std::vector<Hot> hots;int hover=0,down=0,focus=0;float scale=1;bool lan=false,missions=false,fresh=false,internet=false,seeking=false,sought=false,busy=false,playing=false;Game game=Game::two;
 int health=0;W note,logText;std::vector<net::Found> found;   // health: 0 not checked, 1 checking, 2 ready, 3 problem
 Color C(BYTE r,BYTE g,BYTE b,BYTE a=255){return Color(a,r,g,b);}
 const Color Side=C(4,7,16),Ink=C(241,245,252),Soft=C(164,178,206),Dim=C(110,126,160),Gold=C(244,199,49),Line=C(34,50,86),Sel=C(20,33,64),Card=C(12,20,40,235);
@@ -140,13 +142,15 @@ void paint(Graphics& g){
     }
     g.DrawLine(&ln,15.f,h-204,side-15,h-204);
     {const RectF r(8,h-90,side-16,48);if(hover==Quit||focus==Quit)box(g,r,10,C(12,20,40));icon(g,0xE7E8,RectF(20,h-90,28,48),17,Soft);text(g,L"Quit",RectF(58,h-90,120,48),15,Soft);hot(Quit,r);}
-    text(g,L"R23",RectF(21,h-34,60,20),12,Dim);
+    text(g,L"R24",RectF(21,h-34,60,20),12,Dim);
     const float x=side+48,rx=w-48-340;
     if(page==Page::play||page==Page::host||page==Page::join){
         const bool ready=!busy;
         button(g,Play,RectF(rx,h-404,340,58),playing?W(L"Playing…"):busy?W(L"Checking…"):!has_iso()?L"Choose your "+W(info(game).name)+L" ISO":W(page==Page::play?L"Play":page==Page::host?L"Host and play":L"Join and play"),busy?0:0xE768,true,ready);
         button(g,Verify,RectF(rx,h-334,340,38),L"Check files",0xE73E,false,ready);
-        button(g,Start,RectF(rx,h-286,340,38),game==Game::three?(missions?L"Venice: missions":L"Venice: free roam"):missions?L"Paris: missions":L"Paris: free roam",0xE707,false,ready);
+        const bool kept=has_progress(read_field(ePath[3]),game,missions);   // what the last game left: go on, or start over
+        if(kept)button(g,Fresh,RectF(rx+206,h-286,134,38),fresh?L"Start over":L"Continue",fresh?0xE72C:0xE768,false,ready);
+        button(g,Start,RectF(rx,h-286,kept?198.f:340.f,38),game==Game::three?(missions?L"Venice: missions":L"Venice: free roam"):missions?L"Paris: missions":L"Paris: free roam",0xE707,false,ready);
         if(page==Page::join){   // rooms that answered on the home network
             box(g,RectF(rx,h-236,340,152),8,C(9,15,32,225),Line);text(g,L"Rooms on your network",RectF(rx+14,h-232,200,30),13,Soft,FontStyleBold);
             if(!seeking)link(g,FindRooms,RectF(rx+222,h-232,110,30),sought?L"Again":L"Search",0xE72C);
@@ -219,7 +223,7 @@ void log(const W& s){
 struct Done{ProcessResult r;bool dry;W last;bool unpack=false;};
 void run(bool dry){
     if(busy)return;
-    Settings s;s.role=page==Page::host?Role::host:page==Page::join?Role::guest:Role::ui;s.room=read_field(eRoom);s.address=read_field(eAddr);s.port=read_field(ePort);s.lan=lan;s.missions=missions;s.internet=internet&&lan&&page==Page::host;s.name=read_field(eName);
+    Settings s;s.role=page==Page::host?Role::host:page==Page::join?Role::guest:Role::ui;s.room=read_field(eRoom);s.address=read_field(eAddr);s.port=read_field(ePort);s.lan=lan;s.missions=missions;s.fresh=fresh;if(!dry)fresh=false;s.internet=internet&&lan&&page==Page::host;s.name=read_field(eName);
     s.game=game;s.iso=read_field(ePath[iso_field()]);s.root=read_field(ePath[3]);s.install=read_field(ePath[2]);
     save();busy=true;playing=!dry;health=dry?1:health;note=dry?L"Checking the game files…":L"The game is opening. You can minimise this window.";redraw();
     std::thread([s,dry,to=win]()mutable{
@@ -243,7 +247,7 @@ void run(bool dry){
         if(dry){d->r={true,0,{}};if(PostMessageW(to,MsgDone,0,LPARAM(d.get())))d.release();return;}
         const Profile profile(*p.plan);if(!profile.error().empty())return stop(profile.error());
         p.plan->folder=profile.path();p.plan->arguments.push_back(L"--user-dir");p.plan->arguments.push_back(profile.path().native());
-        std::ofstream file(profile.path()/L"coop.log",std::ios::binary);file<<"Sly Co-op R23, "<<(s.game==Game::three?"Sly 3":"Sly 2")<<'\n';
+        std::ofstream file(profile.path()/L"coop.log",std::ios::binary);file<<"Sly Co-op R24, "<<(s.game==Game::three?"Sly 3":"Sly 2")<<'\n';
         // The game prints a lot: keep what helps, and never let the window fall behind.
         auto keep=[&](const std::string& t){
             if(t.starts_with("[Share] guard "))return;
@@ -296,7 +300,7 @@ void act(int id){
     case OpenGame:open_folder(read_field(ePath[3]));break;case OpenLogs:open_folder(fs::path(read_field(ePath[3]))/L"local"/L"profiles");break;
     case NewCode:SetWindowTextW(eRoom,new_code().c_str());save();break;case CopyCode:copy_code();break;case Lan:lan=!lan;note.clear();if(page==Page::host){const W a=lan?own_address():L"127.0.0.1";if(!a.empty())SetWindowTextW(eAddr,a.c_str());else note=L"I could not find this PC's network address. Type it in.";}save();redraw();break;
     case Internet:internet=!internet;note.clear();save();redraw();break;case FindRooms:find_rooms();break;case Room0:case Room1:case Room2:take_room(id-Room0);break;
-    case PickIso:pick(iso_field());break;case Start:missions=!missions;save();redraw();break;
+    case PickIso:pick(iso_field());break;case Start:missions=!missions;fresh=false;save();redraw();break;case Fresh:fresh=!fresh;redraw();break;
     case BIso2:case BIso3:case BInstall:case BRoot:pick(id-BIso2);break;
     default:if(id>=OptNext)set_option(id-OptNext,1);else if(id>=OptBack)set_option(id-OptBack,-1);
     }

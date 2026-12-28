@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Sly2 Open Co-op contributors
 #pragma once
 // Original, rate- and scope-bounded mission protocol for a single opt-in stock job.
 // Host owns the objective count. Wire bytes never contain scripts, file paths, task

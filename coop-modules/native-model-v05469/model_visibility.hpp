@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Sly2 Open Co-op contributors
 #pragma once
 // Actual live sender's native per-part/per-group visibility, exact validated local topology.
 // The receiver's inactive stock template is NOT an oracle for remote current visibility.

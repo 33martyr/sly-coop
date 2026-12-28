@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Sly2 Open Co-op contributors
 #pragma once
 // Original shared-world registry for the unified host-authoritative SessionBus.
 // Game-thread only; no pointers, engine layouts or proprietary wire data in these state types.

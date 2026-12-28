@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Sly2 Open Co-op contributors
 #pragma once
 // Original R10 integration candidate: one admitted SessionBus roster, native
 // observational roots, and separately collision-validated R9 canonical motor.

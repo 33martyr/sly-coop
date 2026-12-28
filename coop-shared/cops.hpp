@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Sly2 Open Co-op contributors
 #pragma once
 // Cops & Robbers on any map. The host's rules (cops-robbers-v05469/rules.hpp) decide; here is what players see and
 // feel: the jail (a ring of beams where the host stood), the key somewhere else, the catch by a real hit.
@@ -40,7 +42,7 @@ inline void step(mo::Runtime& motor,const Header& h,SW* sw,U8 self,U64 now){
     const unsigned key=on&&s.key_owner?s.key_owner->slot:99;if(on&&key!=keyed)shout(key==self?"You have the key. Touch the jail to free the others.":key==99?"The key is back in its place.":chat::room.name(key)+" has the key.",now);keyed=key;
     if(on&&m->jailed!=jailed)shout(m->jailed?"You are in jail. A friend with the key can free you.":"You are free again!",now);jailed=on&&m->jailed;
     // Police play as Carmelita where the game has her; afterwards everyone is themselves again.
-    if(looks::guests){if(on&&m->team==rules::Team::cops){if(looked<0){looked=looks::wanted;if(!looks::wanted)looks::wanted=1;}}else if(looked>=0){looks::wanted=looked;looked=-1;}}
+    if(looks::guests){if(on&&m->team==rules::Team::cops){if(looked<0){looked=looks::wanted;if(!looks::wanted)looks::wanted=looks::police;}}else if(looked>=0){looks::wanted=looked;looked=-1;}}
     if(!on||!me||!st||now_.round!=s.round_id)return;const auto jail=vec(now_.jail);
     if(!held){held=true;waits=at;if(glm::length(at-jail)>3000.f){const float a=float(self)*.8f;waits=jail+glm::vec3(std::cos(a)*230.f,std::sin(a)*230.f,30.f);put(me,waits);}}
     if(s.phase==rules::Phase::countdown&&m->team==rules::Team::cops&&glm::length(glm::vec2(at-waits))>60.f)put(me,waits+glm::vec3(0,0,5));

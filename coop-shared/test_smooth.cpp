@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Sly2 Open Co-op contributors
 // A friend runs at an even speed; the places arrive about 30 times a second, unevenly. Shown at 60 pictures a second.
 #include "smooth.hpp"
 #include <cstdio>

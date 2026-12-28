@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Sly2 Open Co-op contributors
 // The room list and the router, against a pretend router on this PC. Nothing here reaches the real network.
 #include <optional>
 #include <cstdio>

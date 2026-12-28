@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Sly2 Open Co-op contributors
 #pragma once
 // Renderer-side adapter for a single existing SessionBus mixed-stock QA room.
 // This object owns no socket, current-player switch, body, input, mission, CNR or contact authority.

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Sly2 Open Co-op contributors
 #pragma once
 // Who may connect where, the room code check, and the "any rooms here?" question on the home network.
 // No engine types: the games, the launcher and the tests share it.

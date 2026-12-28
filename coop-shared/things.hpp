@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Sly2 Open Co-op contributors
 #pragma once
 // What a friend throws and blows up is shown here; the thrower's own game does the hitting. What somebody breaks
 // breaks in every game, without a second set of coins (loot.hpp brings those).

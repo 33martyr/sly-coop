@@ -4,9 +4,9 @@
 +#include <algorithm>
 @@ -39,0 +41 @@
 +#include <glm/glm.hpp>
-@@ -44,0 +47,2 @@
-+void OpenShareBroke(const LO* p, int now, bool again);  // (co-op) coop-shared/things.hpp
+@@ -43,0 +46,2 @@
 +
++void OpenShareBroke(const LO* p, int now, bool again);  // (co-op) coop-shared/things.hpp
 @@ -280,0 +285 @@
 +    const int curBefore = b.icur;
 @@ -290,0 +296 @@
@@ -128,50 +128,52 @@
 +    }
 +    slycoop::roomui05469::hooks::ScopedBind openRoomUiBind(&openRoomUi);
 +    open_sly_presence::Session openPresence(&openMotor);
-@@ -764,0 +799,4 @@
+@@ -590,0 +625 @@
++    if (slycoop::save::begin(go.save, go.world) && slycoop::save::kind() == "missions") SetMapStateRequest("save");   // (co-op) goes on where it was
+@@ -764,0 +800,4 @@
 +        openMotor.pump(); // one Bus owner, even when accumulator has zero sim steps
 +        openRoomCtrl.tick(openRoomUi.panel(), openMotor, slycoop::bus05469::steady_ms());
 +        openPresence.puppetPrune(psw.get());
 +        {static const bool off=std::getenv("S2COOP_TEST_PVP_OFF")!=nullptr;slycoop::body::name_tags=!openRoomUi.panel().model().room()||openRoomUi.panel().model().enabled(slycoop::lobby05469::Option::name_tags);slycoop::fight::pvp=!off&&openRoomUi.panel().model().enabled(slycoop::lobby05469::Option::pvp);}
-@@ -788,0 +827,2 @@
+@@ -788,0 +828,2 @@
 +        openMotor.pump(); // heartbeat before menu/debug/cutscene early returns
 +        slycoop::esc05469::before_step(psw.get());
-@@ -810,0 +851,2 @@
+@@ -810,0 +852,2 @@
 +            openMotor.mission_before_world();
 +        openPresence.puppetRetireWorld(psw.get()); // detach before engine destroys old SW
-@@ -869,0 +912 @@
+@@ -869,0 +913 @@
 +        openShare.pad();
-@@ -874,0 +918 @@
+@@ -874,0 +919 @@
 +            slycoop::esc05469::pump(slycoop::esc05469::PumpPoint::debug_return);
-@@ -1701,0 +1746,6 @@
+@@ -1701,0 +1747,6 @@
 +        openMotor.step(psw.get(), g_clock.dt);
 +        openMotor.mission_step(psw.get());
 +        openShare.step(openMotor,psw.get());
 +        (void)openWorld.observe_step(openMotor,psw.get(),slycoop::bus05469::steady_ms());
 +        openPresence.puppetPrune(psw.get());
 +        slycoop::esc05469::pump(slycoop::esc05469::PumpPoint::after_step);
-@@ -1821 +1871 @@
+@@ -1821 +1872 @@
 -                UpdateSceneFromSw(scene, apalo, s_fDrawAllStep ? nullptr : psw.get());
 +                UpdateScenePosed(scene, apalo, s_fDrawAllStep ? nullptr : psw.get());
-@@ -1894 +1944 @@
+@@ -1894 +1945 @@
 -                UpdateSceneFromSw(scene, apalo, psw.get());
 +                UpdateScenePosed(scene, apalo, psw.get());
-@@ -2000 +2050 @@
+@@ -2000 +2051 @@
 -                UpdateSceneFromSw(scene, apalo, s_fDrawAll0 ? nullptr : psw.get());
 +                UpdateScenePosed(scene, apalo, s_fDrawAll0 ? nullptr : psw.get());
-@@ -2045,0 +2096 @@
+@@ -2045,0 +2097 @@
 +            OpenDualPose();openPresence.captureAvatars(psw.get(),scene,apalo);OpenDualPoseBack();
-@@ -2084,0 +2136 @@
+@@ -2084,0 +2137 @@
 +            openShare.camera(cam);
-@@ -2191 +2243 @@
+@@ -2191 +2244 @@
 -                else RenderScene(scene, cam, opts);
 +                else openPresence.renderAvatars(scene,cam,opts,!fVr);
-@@ -2196 +2248 @@
+@@ -2196 +2249 @@
 -                if (!fEyes && !fVr) openPresence.draw(cam, g_gl.renderWidth, g_gl.renderHeight);
 +                if (!fEyes && !fVr) { openPresence.draw(cam, g_gl.renderWidth, g_gl.renderHeight); openShare.draw(cam, g_gl.renderWidth, g_gl.renderHeight); }
-@@ -2202,0 +2255 @@
+@@ -2202,0 +2256 @@
 +                openRoomUi.draw(g_gl.renderWidth, g_gl.renderHeight, !fEyes && !fVr);
-@@ -2365,0 +2419 @@
+@@ -2365,0 +2420 @@
 +    openPresence.puppetRetireWorld(psw.get());
 --- a/Sly2-Release/guard.cpp
 +++ b/Sly2-Release/guard.cpp
@@ -218,7 +220,9 @@
 +        slycoop::roomui05469::hooks::filter_pc_input(pwindow, fRoomUiPlay, fScripted, grfPc, xl, yl, xr, yr);
 --- a/Sly2-Release/lightsw.cpp
 +++ b/Sly2-Release/lightsw.cpp
-@@ -164,0 +165,19 @@
+@@ -162,0 +163,19 @@
++}
++
 +// (co-op) a light the players put up
 +void OpenShareLight(const void* id, const glm::vec3& at, const glm::vec3& rgb, float reach, bool on)
 +{
@@ -236,8 +240,6 @@
 +    ComputeLight(lp, m, rec, sel);
 +    rec.rgba = glm::vec4(rgb, 1.0f);
 +    SetWorldLight(id, rec, sel, on, on);
-+}
-+
 --- a/Sly2-Release/mapstates.cpp
 +++ b/Sly2-Release/mapstates.cpp
 @@ -630,0 +631,3 @@
@@ -282,6 +284,36 @@
 +#include "esc-native-v05469/esc_native_hooks.hpp"
 @@ -130,0 +132 @@
 +    slycoop::esc05469::pump(slycoop::esc05469::PumpPoint::movie);
+--- a/Sly2-Release/pcguard.cpp
++++ b/Sly2-Release/pcguard.cpp
+@@ -220,0 +221 @@
++void OpenDualFriends(std::vector<LO*>& out);   // (co-op) coop-shared/dual.hpp
+@@ -418,0 +420,11 @@
++// (co-op) the guards here and the friends' bodies
++std::vector<LO*> AploTargets(SW* psw, LO* ploPlayer)
++{
++    std::vector<LO*> aplo;
++    OpenDualFriends(aplo);
++    bool FTargetGuard(LO* plo, LO* ploPlayer);
++    for (CID cid = 0x38; cid <= 0x43; ++cid)
++        for (LO* plo : psw->mpcidaplo[cid])
++            if (FTargetGuard(plo, ploPlayer)) aplo.push_back(plo);
++    return aplo;
++}
+@@ -432,4 +444,2 @@
+-    for (CID cid = 0x38; cid <= 0x43; ++cid)
+-        for (LO* plo : psw->mpcidaplo[cid])
+-        {
+-            if (!FTargetGuard(plo, palo)) continue;
++        for (LO* plo : AploTargets(psw, palo))
++        {
+@@ -452,4 +462,2 @@
+-    for (CID cid = 0x38; cid <= 0x43; ++cid)
+-        for (LO* plo : psw->mpcidaplo[cid])
+-        {
+-            if (!FTargetGuard(plo, paloPlayer)) continue;
++        for (LO* plo : AploTargets(psw, paloPlayer))
++        {
 --- a/Sly2-Release/pcloader.cpp
 +++ b/Sly2-Release/pcloader.cpp
 @@ -412,0 +413 @@
@@ -312,8 +344,7 @@
 +    return aplo[0];
 +}
 +
-@@ -1337,0 +1353,36 @@
-+}
+@@ -1338,0 +1354,36 @@
 +
 +#include "open-sly-shared-world/native.inc"
 +
@@ -349,6 +380,7 @@
 +    }
 +    if (changed) ShowClueCounter();
 +    return changed;
++}
 --- a/Sly2-Release/po.cpp
 +++ b/Sly2-Release/po.cpp
 @@ -5,0 +6 @@
@@ -362,9 +394,9 @@
 +#include "open-sly-shared-world/pocket_native.inc"
 --- a/Sly2-Release/projectile.cpp
 +++ b/Sly2-Release/projectile.cpp
-@@ -47,0 +48,2 @@
-+void OpenShareBurst(const LO* effect, const glm::vec3& at, float density, float radius);   // (co-op) coop-shared/things.hpp
+@@ -46,0 +47,2 @@
 +
++void OpenShareBurst(const LO* effect, const glm::vec3& at, float density, float radius);   // (co-op) coop-shared/things.hpp
 @@ -197,0 +200,10 @@
 +// (co-op) thrown by this player: from their own launcher
 +bool FThrownBy(const LO* plo, const LO* who)
@@ -670,12 +702,12 @@
 +            }
 +            ++openDraws;
 +        }
-@@ -4717,0 +4986,5 @@
+@@ -4716,0 +4985,5 @@
++    }
 +    if (openDraws) {
 +        static unsigned samples=0;
 +        if (++samples==1 || samples%120==0) std::fprintf(stderr,
 +            "[Avatar renderer] accepted groups=%u skinned=%u\n",openDraws,openSkins);
-+    }
 @@ -5326,0 +5600,17 @@
 +                    if (s_openDumpSlyParts) OpenAvatarDumpPart(rec.psgs, int(rec.iglob), isub, sub.pshd->id, s_astate[base.istate].tex, geom.posCenter, base.count);
 +                    if (rec.psgs && !s_openHiddenOids.empty() && s_openHiddenOids.count(rec.psgs->oid)) continue;

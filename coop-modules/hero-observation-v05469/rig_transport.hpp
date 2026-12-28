@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Sly2 Open Co-op contributors
 #pragma once
 // Experimental exact BSP2 transport applied only to accepted visual-pilot
 // model observations. Existing normal R12 BSP1 and SCA1 remain untouched.

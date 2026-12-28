@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Sly2 Open Co-op contributors
 #pragma once
 // Original Cops & Robbers adapter over the unified slycoop::bus05469::Core.
 // Host owns the authoritative Game state; guests only send team requests and

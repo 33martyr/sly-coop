@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Sly2 Open Co-op contributors
 #pragma once
 // Coins and charms that fall from guards and boxes. No engine types.
 #include "share-v05469/wire.hpp"

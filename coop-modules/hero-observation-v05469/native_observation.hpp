@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Sly2 Open Co-op contributors
 #pragma once
 // Read-only stock local player root witness against pinned public headers.
 // Caller supplies confirmed actual scene serial and an actual accepted model

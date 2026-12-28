@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Sly2 Open Co-op contributors
 #pragma once
 // The engine calls these from guard.cpp / guardphys.cpp; game.cpp owns the state behind them.
 #include <cstdint>

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Sly2 Open Co-op contributors
 #pragma once
 // Original private visual-only hero pilot payloads, over the EXISTING Bus
 // Channel::pose/native_roots. No gameplay capability or independent sockets.

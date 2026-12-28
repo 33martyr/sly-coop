@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Sly2 Open Co-op contributors
 #pragma once
 // Player combat: message and rules without engine types, so they can be tested alone.
 #include "share-v05469/wire.hpp"

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Sly2 Open Co-op contributors
 #pragma once
 // Original private-session appearance record for Sly 2 Open Co-op.
 // It is not the original mod's protocol or an entitlement/asset loader.

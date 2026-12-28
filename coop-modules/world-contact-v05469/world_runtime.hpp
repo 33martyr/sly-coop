@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Sly2 Open Co-op contributors
 #pragma once
 // Original private source-only integration over R12 Runtime; no extra sockets or automatic hook/capabilities.
 // Coordinator must call after native physics (host) / on mapped guest frame (receiver), and reset at room/RunGame exit.

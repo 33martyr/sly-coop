@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Sly2 Open Co-op contributors
 #pragma once
 // Source-native desktop overlay seam for pinned SafeHouse 0.5.469. This
 // header only declares game-facing hooks; no global window callbacks, socket,

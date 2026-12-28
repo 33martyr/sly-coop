@@ -101,39 +101,43 @@ index 23cb011..bf79713 100644
 +}
 +
 diff --git a/Sly3-Release/game.cpp b/Sly3-Release/game.cpp
-index 36552f6..d357745 100644
+index 36552f6..2b3c340 100644
 --- a/Sly3-Release/game.cpp
 +++ b/Sly3-Release/game.cpp
-@@ -940,0 +941,2 @@ static int VrGameView(SW* psw)
+@@ -941 +941,3 @@ static int VrGameView(SW* psw)
+-int RunGame(const GAMEOPTS& go)
 +#include "coop/room3.hpp"
 +
-@@ -942,0 +945,2 @@ int RunGame(const GAMEOPTS& go)
++int RunGame(const GAMEOPTS& goIn)
+@@ -942,0 +945,4 @@ int RunGame(const GAMEOPTS& go)
 +    if (!open_sly_combined::allow()) return 2;
++    GAMEOPTS go = goIn;
++    if (!go.fModFreeRoam) (void)slycoop::save::begin(go.save, go.world);   // (co-op) goes on where it was
 +    coop3::Room coopRoom(go.fModFreeRoam);
-@@ -1262,0 +1267 @@ int RunGame(const GAMEOPTS& go)
+@@ -1262,0 +1269 @@ int RunGame(const GAMEOPTS& go)
 +        coopRoom.frame(psw.get());
-@@ -1283,0 +1289 @@ int RunGame(const GAMEOPTS& go)
+@@ -1283,0 +1291 @@ int RunGame(const GAMEOPTS& go)
 +        coopRoom.before_step(psw.get());
-@@ -1313,0 +1320 @@ int RunGame(const GAMEOPTS& go)
+@@ -1313,0 +1322 @@ int RunGame(const GAMEOPTS& go)
 +            coopRoom.before_world(psw.get());
-@@ -1388,0 +1396 @@ int RunGame(const GAMEOPTS& go)
+@@ -1388,0 +1398 @@ int RunGame(const GAMEOPTS& go)
 +        coopRoom.pad();
-@@ -1396,0 +1405 @@ int RunGame(const GAMEOPTS& go)
+@@ -1396,0 +1407 @@ int RunGame(const GAMEOPTS& go)
 +            coopRoom.paused();
-@@ -2316,0 +2326 @@ int RunGame(const GAMEOPTS& go)
+@@ -2316,0 +2328 @@ int RunGame(const GAMEOPTS& go)
 +        coopRoom.after_step(psw.get());
-@@ -2693,0 +2704 @@ int RunGame(const GAMEOPTS& go)
+@@ -2693,0 +2706 @@ int RunGame(const GAMEOPTS& go)
 +            coopRoom.bodies(psw.get(), scene, apalo);
-@@ -2775,0 +2787 @@ int RunGame(const GAMEOPTS& go)
+@@ -2775,0 +2789 @@ int RunGame(const GAMEOPTS& go)
 +            coopRoom.camera(cam);
-@@ -3029 +3041 @@ int RunGame(const GAMEOPTS& go)
+@@ -3029 +3043 @@ int RunGame(const GAMEOPTS& go)
 -                    RenderScene(scene, cam, opts);
 +                    coopRoom.scene(scene, cam, opts);
-@@ -3047,0 +3060 @@ int RunGame(const GAMEOPTS& go)
+@@ -3047,0 +3062 @@ int RunGame(const GAMEOPTS& go)
 +                if (!fEyes && !fSplit) coopRoom.labels(cam, g_gl.renderWidth, g_gl.renderHeight);
-@@ -3053,0 +3067 @@ int RunGame(const GAMEOPTS& go)
+@@ -3053,0 +3069 @@ int RunGame(const GAMEOPTS& go)
 +                coopRoom.window(g_gl.renderWidth, g_gl.renderHeight, !fEyes && !fSplit);
-@@ -3192,0 +3207 @@ int RunGame(const GAMEOPTS& go)
+@@ -3192,0 +3209 @@ int RunGame(const GAMEOPTS& go)
 +    coopRoom.before_world(psw.get());
 diff --git a/Sly3-Release/guard.cpp b/Sly3-Release/guard.cpp
 index 30cb8d7..dceabb4 100644
@@ -240,6 +244,124 @@ index c88f1e4..43dde2f 100644
 +#include "coop/esc-native-v05469/esc_native_hooks.hpp"
 @@ -130,0 +132 @@ bool PresentMovieGl(const uint8_t* prgba, int cx, int cy, void* pv)
 +    slycoop::esc05469::pump(slycoop::esc05469::PumpPoint::movie);
+diff --git a/Sly3-Release/pccharacter.cpp b/Sly3-Release/pccharacter.cpp
+index 825fe08..58f5b83 100644
+--- a/Sly3-Release/pccharacter.cpp
++++ b/Sly3-Release/pccharacter.cpp
+@@ -133 +133 @@ bool FKeptReady(int idef) { return PckwsKeptWorld(Adef()[idef].iwrec) == PCKWS_R
+-ALO* PaloFindModel(int iwrec, int oid) { return static_cast<ALO*>(PloKeptFind(iwrec, oid, 0x30)); }
++ALO* PaloFindModel(int iwrec, int oid) { return static_cast<ALO*>(PloKeptFind(iwrec, oid, S3CID(0x30))); }
+diff --git a/Sly3-Release/pcguard.cpp b/Sly3-Release/pcguard.cpp
+index 8334a6e..13fb2fc 100644
+--- a/Sly3-Release/pcguard.cpp
++++ b/Sly3-Release/pcguard.cpp
+@@ -221,0 +222 @@ void SurveyGuards(SW* psw, FILE* pf)
++void OpenDualFriends(std::vector<LO*>& out);   // (co-op) coop-shared/dual.hpp
+@@ -251,39 +252,32 @@ struct PCGUARDDEF
+-const PCGUARDDEF s_agdef[] = {
+-    // the prologue (Cairo museum)
+-    {"Police pig", "no attacks (the prologue's police only patrol)", 0, false, 0, 11539, 0.0f, -1, -1, -1},
+-    // Episode 1: Paris
+-    {"Rat", "Square: swing; Circle: lunge and thrown rock", 1, false, 2, 125317, -1.0f, 0, 2, -1},
+-    {"Rifle rat", "Square: rifle butt strike", 1, false, 4, 132522, -1.0f, -1, -1, -1},
+-    {"Flashlight guard", "Square: club swing; Circle: gunshot", 1, false, 2, 11539, 0.0f, -1, 2, -1},
+-    // Episodes 2 / 3: India (the same types in both)
+-    {"Monkey", "Square: weapon strike", 2, false, 8, 95176, -1.0f, -1, -1, -1},
+-    {"Flashlight guard", "Square: swing; Circle: thrown sword", 2, false, 8, 11539, 0.0f, -1, -1, -1},
+-    {"Cobra", "Square: bite (it does not walk: it glides)", 2, false, 8, 95030, 0.0f, -1, -1, 65390},
+-    {"Monkey", "Square: weapon strike", 3, false, 8, 95176, -1.0f, -1, -1, -1},
+-    {"Flashlight guard", "Square: swing; Circle: thrown sword", 3, false, 8, 11539, 0.0f, -1, -1, -1},
+-    {"Cobra", "Square: bite (it does not walk: it glides)", 3, false, 8, 95030, 0.0f, -1, -1, 65390},
+-    // Episodes 4 / 5: Prague
+-    {"Spider", "Square: bite", 4, false, 14, 49856, -1.0f, -1, -1, -1},
+-    {"Mace guard", "Square: mace swing; Circle: thrown rocks", 4, false, 14, 59433, -1.0f, 0, 3, -1},
+-    {"Flashlight guard", "Square: swing; Circle: gunshot", 4, false, 14, 11539, 0.0f, -1, 2, -1},
+-    {"Spider", "Square: bite", 5, false, 14, 49856, -1.0f, -1, -1, -1},
+-    {"Mace guard", "Square: mace swing; Circle: thrown rocks", 5, false, 14, 59433, -1.0f, 0, 3, -1},
+-    {"Flashlight guard", "Square: swing; Circle: gunshot", 5, false, 14, 11539, 0.0f, -1, 2, -1},
+-    {"Worm", "Square: lash (it does not walk: it glides)", 5, false, 19, 65374, 0.0f, -1, -1, 65390},
+-    // Episodes 6 / 7: Canada
+-    {"Lumberjack", "Square: axe combo; Circle: puck shot", 6, false, 27, 32423, -1.0f, -1, -1, -1},
+-    {"Bear", "Square: swipe", 6, false, 27, 33440, 0.0f, -1, -1, -1},
+-    {"Bear cub", "no attacks of its own", 6, false, 27, 56738, -1.0f, -1, -1, -1},
+-    {"Flashlight guard", "Square: swing; Circle: gunshot", 6, false, 32, 11539, 0.0f, -1, 2, -1},
+-    {"Lumberjack", "Square: axe combo; Circle: puck shot", 7, false, 27, 32423, -1.0f, -1, -1, -1},
+-    {"Bear", "Square: swipe", 7, false, 27, 33440, 0.0f, -1, -1, -1},
+-    {"Flashlight guard", "Square: swing; Circle: gunshot", 7, false, 32, 11539, 0.0f, -1, 2, -1},
+-    // Episode 8: the blimp
+-    {"Hammer guard", "Square: hammer; Circle: shot", 8, false, 38, 19626, -1.0f, -1, -1, -1},
+-    {"Flying guard", "Square: strike", 8, false, 38, 9072, -1.0f, -1, -1, -1},
+-    {"Flashlight guard", "Square: swing; Circle: gunshot", 8, false, 38, 11539, 0.0f, -1, 2, -1},
+-    // the bosses (their episodes: the menu's Bosses page lists them all)
+-    {"Dimitri", "Square: strike; Circle: muzzle blast and shot", 1, true, 5, 122332, -1.0f, -1, -1, -1},
+-    {"Rajan", "Square: staff combo; Circle: staff blast", 3, true, 13, 95460, -1.0f, 2, 0, -1},
+-    {"The Contessa", "Square: lunge; Circle: her spell's missiles", 5, true, 22, 60283, -1.0f, 2, 1, -1},
+-    {"Jean Bison", "Square: charge; Circle: thrown bomb", 7, true, 37, 32250, -1.0f, -1, -1, -1},
++const PCGUARDDEF s_agdef[] = {   // (co-op) Sly 3's own guards and bosses, found with SLY2N_GUARDSURVEY
++    {"Carmelita", "Square: attack; Circle: special", 1, false, 3, 28, -1.0f, -1, -1, -1},
++    {"Venice flashlight guard", "Square: attack; Circle: special", 1, false, 3, 19900, -1.0f, -1, -1, -1},
++    {"Venice guard", "Square: attack; Circle: special", 1, false, 3, 56253, -1.0f, -1, -1, -1},
++    {"Carmelita", "Square: attack; Circle: special", 1, false, 3, 28, -1.0f, -1, -1, -1},
++    {"Outback armoured guard", "Square: attack; Circle: special", 2, false, 7, 36093, -1.0f, -1, -1, -1},
++    {"Outback lizard", "Square: attack; Circle: special", 2, false, 8, 119113, -1.0f, -1, -1, -1},
++    {"Outback crocodile", "Square: attack; Circle: special", 2, false, 8, 46839, -1.0f, -1, -1, -1},
++    {"Outback guard", "Square: attack; Circle: special", 2, false, 8, 46470, -1.0f, -1, -1, -1},
++    {"Carmelita", "Square: attack; Circle: special", 1, false, 3, 28, -1.0f, -1, -1, -1},
++    {"Holland guard with a spear", "Square: attack; Circle: special", 3, false, 15, 101536, -1.0f, -1, -1, -1},
++    {"Holland guard", "Square: attack; Circle: special", 3, false, 15, 96500, -1.0f, -1, -1, -1},
++    {"Holland flashlight guard", "Square: attack; Circle: special", 3, false, 15, 113486, -1.0f, -1, -1, -1},
++    {"Holland pilot", "Square: attack; Circle: special", 3, false, 16, 106804, -1.0f, -1, -1, -1},
++    {"Holland reindeer", "Square: attack; Circle: special", 3, false, 16, 106768, -1.0f, -1, -1, -1},
++    {"China flashlight guard", "Square: attack; Circle: special", 4, false, 23, 78518, -1.0f, -1, -1, -1},
++    {"China monkey", "Square: attack; Circle: special", 4, false, 23, 88144, -1.0f, -1, -1, -1},
++    {"Carmelita", "Square: attack; Circle: special", 1, false, 3, 28, -1.0f, -1, -1, -1},
++    {"China beast", "Square: attack; Circle: special", 4, false, 25, 67911, -1.0f, -1, -1, -1},
++    {"Carmelita", "Square: attack; Circle: special", 1, false, 3, 28, -1.0f, -1, -1, -1},
++    {"Pirate flashlight guard", "Square: attack; Circle: special", 5, false, 31, 46739, -1.0f, -1, -1, -1},
++    {"Kaine winged guard", "Square: attack; Circle: special", 6, false, 35, 24747, -1.0f, -1, -1, -1},
++    {"Kaine guard", "Square: attack; Circle: special", 6, false, 37, 25249, -1.0f, -1, -1, -1},
++    {"Dimitri", "Square: attack; Circle: special", 2, false, 7, 27899, -1.0f, -1, -1, -1},
++    {"Wolf", "Square: attack; Circle: special", 3, false, 15, 94494, -1.0f, -1, -1, -1},
++    {"The Black Baron", "Square: attack; Circle: special", 3, false, 15, 96180, -1.0f, -1, -1, -1},
++    {"Muggshot", "Square: attack; Circle: special", 3, false, 16, 93689, -1.0f, -1, -1, -1},
++    {"China spirit", "Square: attack; Circle: special", 4, false, 23, 69334, -1.0f, -1, -1, -1},
++    {"Octavio", "Square: attack; Circle: special", 1, true, 3, 139542, -1.0f, -1, -1, -1},
++    {"General Tsao", "Square: attack; Circle: special", 4, true, 23, 68943, -1.0f, -1, -1, -1},
++    {"Captain LeFwee", "Square: attack; Circle: special", 5, true, 31, 47680, -1.0f, -1, -1, -1},
++    {"Dr. M", "Square: attack; Circle: special", 6, true, 35, 9137, -1.0f, -1, -1, -1},
+@@ -419,0 +414,11 @@ int s_iguardProj = -1;
++// (co-op) the guards here and the friends' bodies
++std::vector<LO*> AploTargets(SW* psw, LO* ploPlayer)
++{
++    std::vector<LO*> aplo;
++    OpenDualFriends(aplo);
++    bool FTargetGuard(LO* plo, LO* ploPlayer);
++    for (CID cid = S3CID(0x38); cid <= 0x43; ++cid)
++        for (LO* plo : psw->mpcidaplo[cid])
++            if (FTargetGuard(plo, ploPlayer)) aplo.push_back(plo);
++    return aplo;
++}
+@@ -433,2 +438 @@ LO* PloTarget(SW* psw, ALO* palo, float rad, float sRange)
+-    for (CID cid = 0x38; cid <= 0x43; ++cid)
+-        for (LO* plo : psw->mpcidaplo[cid])
++        for (LO* plo : AploTargets(psw, palo))
+@@ -436 +439,0 @@ LO* PloTarget(SW* psw, ALO* palo, float rad, float sRange)
+-            if (!FTargetGuard(plo, palo)) continue;
+@@ -453,2 +456 @@ void HitGuardsNear(SW* psw, ALO* paloPlayer, const glm::vec3& pos, float r, cons
+-    for (CID cid = 0x38; cid <= 0x43; ++cid)
+-        for (LO* plo : psw->mpcidaplo[cid])
++        for (LO* plo : AploTargets(psw, paloPlayer))
+@@ -456 +457,0 @@ void HitGuardsNear(SW* psw, ALO* paloPlayer, const glm::vec3& pos, float r, cons
+-            if (!FTargetGuard(plo, paloPlayer)) continue;
+@@ -730 +731 @@ void PcGuardBegin(PCCHARDEF* pdef, SW* pswKept, ALO* proot)
+-                        if (LO* ptmpl = PloProxyTemplate(pswKept, pproxy, 0x4F))
++                        if (LO* ptmpl = PloProxyTemplate(pswKept, pproxy, S3CID(0x4F)))
+@@ -747 +748 @@ void PcGuardBegin(PCCHARDEF* pdef, SW* pswKept, ALO* proot)
+-            if (LO* ptmpl = PloProxyTemplate(pswKept, p, 0x4F)) s_grt.ptmplProj = ptmpl;
++            if (LO* ptmpl = PloProxyTemplate(pswKept, p, S3CID(0x4F))) s_grt.ptmplProj = ptmpl;
+@@ -1076 +1077 @@ void PcGuardFixGroups(ALO* proot)
+-        if (FAloGlobShown(proot, g.n0, !(g.grfGroup & 0x800))) return;
++        if (!g.abone.empty() && FAloGlobShown(proot, g.n0, !(g.grfGroup & 0x800))) return;   // (co-op) Sly 3: a purse or a hat alone is no body
 diff --git a/Sly3-Release/pcloader.cpp b/Sly3-Release/pcloader.cpp
 index 21c842c..fdcd62c 100644
 --- a/Sly3-Release/pcloader.cpp

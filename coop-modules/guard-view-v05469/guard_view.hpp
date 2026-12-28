@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Sly2 Open Co-op contributors
 #pragma once
 // Original read-only guard/pocket view carried on the unified SessionBus objects channel.
 // It does NOT apply native AI, damage, scripts, pocket contents, or collision.

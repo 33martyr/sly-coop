@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Sly2 Open Co-op contributors
 #pragma once
 // Friends move in steps of about 1/30 s, unevenly over a network. They are shown a moment late, between two known places.
 #include <algorithm>

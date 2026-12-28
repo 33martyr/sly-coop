@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Sly2 Open Co-op contributors
 #pragma once
 // Original exact Bus identity fence for native placement/render audit across
 // host process restart, even if legacy generation/serial/slot values repeat.

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Sly2 Open Co-op contributors
 // Included by render.cpp of both games, after its texture code. Friends and the local player are drawn with recoloured
 // copies of their own textures; nothing is changed for anyone else who uses the same texture.
 #include "paint.hpp"

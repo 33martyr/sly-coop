@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Sly2 Open Co-op contributors
 #pragma once
 // Original authority for party/job lifecycle; no engine pointers, sockets, save writes,
 // or remotely executable commands. Wire-facing use is through the existing SessionBus.

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Sly2 Open Co-op contributors
 // An independent TCP transport for trusted test networks. Not compatible with
 // Bandwidth of Thieves or Epic Online Services. No game data travels here
 // unless the application explicitly serializes it.

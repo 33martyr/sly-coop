@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Sly2 Open Co-op contributors
 // Real loopback-only transport wrapper for the independent SessionBus core.
 #pragma once
 #include "session_bus.hpp"

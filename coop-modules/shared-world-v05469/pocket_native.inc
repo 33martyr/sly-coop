@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Sly2 Open Co-op contributors
 // Local original adapter appended to pocket.cpp (private native table remains private).
 #include "native_api.hpp"
 namespace opensly::sharedworld {

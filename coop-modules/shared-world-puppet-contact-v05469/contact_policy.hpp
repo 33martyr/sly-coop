@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Sly2 Open Co-op contributors
 #pragma once
 // Original local-only authorization gate between the actual unified SessionBus roster,
 // native Puppet ContactStamp and shared-world contact validator.

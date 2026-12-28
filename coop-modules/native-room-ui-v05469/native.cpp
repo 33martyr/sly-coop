@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Sly2 Open Co-op contributors
 #include "native.hpp"
 // Pinned engine APIs, not a reconstruction of another mod's overlay.
 #include "hud.h"

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Sly2 Open Co-op contributors
 #pragma once
 // The object builder: what was put where. Engine-free: messages, the saved file and the list itself.
 #include "share-v05469/wire.hpp"

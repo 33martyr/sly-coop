@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Sly2 Open Co-op contributors
 #pragma once
 // Original, host-owned remote kinematic motor. Native axes: X/Y horizontal; Z up.
 #include "coop_state.hpp"
