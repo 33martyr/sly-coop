@@ -25,7 +25,7 @@ inline void show(std::vector<slycoop::puppet05469::VisualSample>& samples){
     for(auto& v:samples){const unsigned i=v.source.slot;if(i>=8||!v.sample)continue;here[i]=true;auto& f=friends_[i];
         const std::uint64_t key=(std::uint64_t(v.source.generation)<<24)^(std::uint64_t(v.source.world_epoch)<<8)^(v.appearance?1u+unsigned(v.appearance->appearance.character):0u)^(std::uint64_t(1)<<63);
         const Place raw{{v.root.origin.x,v.root.origin.y,v.root.origin.z},v.root.yaw};f.take(key,v.sample,now,raw);if(v.skeleton)f.pose.add(v.skeleton->sample,now,*v.skeleton);
-        const double t=f.when(now);const Place *a,*b;float u;if(!f.place.around(t,a,b,u))continue;const Place p=between(*a,*b,u);
+        const double t=f.when(now);Place p;float u;if(!f.shown(t,now,p))continue;
         static std::uint64_t pictures=0;v.shown=++pictures;
         v.root.origin={p.at[0],p.at[1],p.at[2]};v.root.yaw=p.yaw;for(std::size_t k=0;k<3;++k)lag[i][k]=p.at[k]-raw.at[k];
         const Frame *x,*y;if(v.skeleton&&f.pose.around(t,x,y,u)){const auto sample=v.skeleton->sample;Frame s=between(*x,*y,u);s.sample=sample;v.skeleton=std::move(s);}

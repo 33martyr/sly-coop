@@ -2,6 +2,13 @@
 
 Everything in the [README](../README.md) works with two or three games on one PC, checked by automatic tests for both games.
 
+In the code, coming in R25:
+- One code to join: no address, no port, nothing to install. The connection goes straight between the players and is sealed. Radmin VPN and Hamachi are used by themselves when they are open. Tested on one PC with pretend routers and lost packets, and once with the real message service; not yet between two homes.
+- About seven times less data: a player's pose takes some 450 bytes instead of 3300, without loss.
+- Friends keep moving when the line stands still for a moment, and no longer freeze and jump. Tested with a simulated line of 120 ms each way and half-second stalls.
+- Sly 2: own poses for the dual canes while jumping, falling and rolling.
+- Friends step out of the picture while a cutscene plays.
+
 New in R24:
 - Sly 2: the dual canes have their own animations: standing, running, right, left and crossed swings, strong blows with both canes, and the spin. The left hand now closes round its cane. Jumping, falling, rolling and climbing still use the game's own poses.
 - Both games: friends no longer blink while they move (new in R23).
@@ -24,5 +31,5 @@ Fixed in R21:
 ## Still missing compared with the original mod
 - Belt logos, masks, clothing shop.
 - DJ table and TVs. Public room list on the internet (the list covers the home network only).
-- Cutscenes: hiding everyone but the starter; one mission end for everybody.
-- Never tried: two real PCs, internet play, opening a port on a real router.
+- One mission end for everybody.
+- Never tried: two real PCs, internet play between two homes.

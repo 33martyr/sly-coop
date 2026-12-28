@@ -1104,7 +1104,7 @@
 +    if (g_fDualCanes && FDualGround(p) && (p->mode == -1 || p->mode >= 0xC)) { DualButtons(p); return; }   // (co-op)
 @@ -2645,0 +2851 @@
 +    UpdateDual(p);   // (co-op)
-@@ -2954,0 +3161,35 @@
+@@ -2954,0 +3161,36 @@
 +
 +// (co-op) nobody can hit the user during the spin and the torpedo
 +bool OpenDualSafe(const ACTOR* pa) { return (s_dual.kind == DM_Spin || s_dual.kind == DM_Torpedo) && pa && pa == s_dual.p; }
@@ -1133,10 +1133,11 @@
 +    case DM_Swing: return s_dual.count % 3 == 0 ? 8 : s_dual.count % 3 == 1 ? 6 : 7;   // right, left, both across
 +    case DM_Power: return s_dual.fMirror ? 10 : 9;                                      // both down, then both up
 +    case DM_Spin: return 11;
-+    case DM_Roll: return 0;
++    case DM_Roll: return 14;
 +    default: break;
 +    }
 +    if (p->mode != -1 || p->pasegaAbility) return 0;
++    if (p->state == 2) return VelAloPos(p->palo).z < -120.0f ? 13 : 12;   // up, and down again
 +    return p->state == 0 ? 3 : p->state == 1 || p->state == 12 ? 4 : p->state == 5 ? 5 : 0;
 +}
 +bool OpenDualLeft() { return g_fDualCanes && s_dual.kind == DM_Swing && s_dual.count % 3 == 2; }   // (co-op) the last blow was the left hand's

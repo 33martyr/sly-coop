@@ -102,14 +102,14 @@ inline void pose(){
     static Shape cur=ready,from=ready;static int was=none;static float u=1,body=0,only=0;
     if(kind!=was){from=cur;u=0;was=kind;}u=show?1.f:std::min(1.f,u+dt/.055f);
     const auto go=[&](float& v,bool on,float in,float out){v=show?float(on):std::clamp(v+(on?dt/in:-dt/out),0.f,1.f);};
-    go(body,kind!=none&&whole(kind),.05f,.14f);go(only,kind==idle||kind==run||kind==guard,.14f,.08f);
+    go(body,kind!=none&&whole(kind),.05f,.14f);go(only,kind==idle||kind==run||kind==guard||kind>=leap,.14f,.08f);
     const float dive=kind==torpedo_?std::min({1.f,t/.10f,std::max(0.f,(.72f-t)/.12f)}):0.f;
     if(body<=0&&only<=0&&dive<=0)return;if(!learn(a))return;
     if(kind!=none&&kind!=torpedo_)cur=between(from,shape(kind,t,g_clock.tReal),ease(u));
     const M4 g=rig.root->matWorld,inv=glm::inverse(g);Pose now,next;for(const auto& [x,r]:rig.rest)now.emplace(x,inv*x->matWorld);next=now;
     const auto blend=[&](const Pose& to,float w){for(const auto& [x,m]:to)if(const auto q=next.find(x);q!=next.end())q->second=mix(q->second,m,w);};
     if(only>0&&rig.by.count(4251)){const XF* chest=rig.by[4251];Pose p;const M4 held=now[chest]*glm::inverse(rig.rest[chest]);const V3 mid=(rest_at(28)+rest_at(29))*.5f,to(held*glm::vec4(mid,1.f));
-        M4 aim=mix(held,M4(1.f),.72f);aim[3]=glm::vec4(to-R3(aim)*mid,1.f);arms(p,cur,held,&aim);   // Sly crouches: the hands stay before and beside him
+        static float tight=0;tight=std::clamp(tight+(kind==tuck?dt:-dt)/.08f,0.f,1.f);M4 aim=mix(held,M4(1.f),.72f*(1.f-tight));aim[3]=glm::vec4(to-R3(aim)*mid,1.f);arms(p,cur,held,&aim);   // Sly crouches: the hands stay before and beside him
         blend(p,ease(only));}
     if(body>0)blend(figure(cur),ease(body));
     if(dive>0)blend(torpedo(t),dive);

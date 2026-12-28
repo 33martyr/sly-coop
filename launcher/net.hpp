@@ -75,7 +75,7 @@ inline S http(const Url& u,const S& head,const S& body={}){
     return r;
 }
 struct Router{
-    Url control;S service,own;bool testing=false;unsigned opened=0;
+    Url control;S service,own;bool testing=false;unsigned opened=0;S kind="TCP";
     explicit operator bool()const{return !service.empty();}
     S call(const S& what,const S& args)const{
         const S body="<?xml version=\"1.0\"?>\r\n<s:Envelope xmlns:s=\"http://schemas.xmlsoap.org/soap/envelope/\" s:encodingStyle=\"http://schemas.xmlsoap.org/soap/encoding/\"><s:Body><u:"+what+" xmlns:u=\""+service+"\">"+args+"</u:"+what+"></s:Body></s:Envelope>\r\n";
@@ -84,16 +84,17 @@ struct Router{
     }
     S outside()const{return between(call("GetExternalIPAddress",""),"<NewExternalIPAddress>","</NewExternalIPAddress>");}
     // Open for four hours at most, so a crash cannot leave the port open for good.
-    bool open(unsigned port){
-        const auto args=[&](const char* lease){const S p=std::to_string(port);return "<NewRemoteHost></NewRemoteHost><NewExternalPort>"+p+"</NewExternalPort><NewProtocol>TCP</NewProtocol><NewInternalPort>"+p+"</NewInternalPort><NewInternalClient>"+own+
+    bool open(unsigned port,const S& what="TCP"){
+        kind=what;
+        const auto args=[&](const char* lease){const S p=std::to_string(port);return "<NewRemoteHost></NewRemoteHost><NewExternalPort>"+p+"</NewExternalPort><NewProtocol>"+kind+"</NewProtocol><NewInternalPort>"+p+"</NewInternalPort><NewInternalClient>"+own+
             "</NewInternalClient><NewEnabled>1</NewEnabled><NewPortMappingDescription>Sly Co-op</NewPortMappingDescription><NewLeaseDuration>"+S(lease)+"</NewLeaseDuration>";};
         // Someone else's rule for this port stays.
-        const S there=call("GetSpecificPortMappingEntry","<NewRemoteHost></NewRemoteHost><NewExternalPort>"+std::to_string(port)+"</NewExternalPort><NewProtocol>TCP</NewProtocol>");
+        const S there=call("GetSpecificPortMappingEntry","<NewRemoteHost></NewRemoteHost><NewExternalPort>"+std::to_string(port)+"</NewExternalPort><NewProtocol>"+kind+"</NewProtocol>");
         if(!there.empty()&&between(there,"<NewInternalClient>","</NewInternalClient>")!=own)return false;
         if(call("AddPortMapping",args("14400")).empty())return false;
         opened=port;return true;
     }
-    void close(){if(opened)(void)call("DeletePortMapping","<NewRemoteHost></NewRemoteHost><NewExternalPort>"+std::to_string(opened)+"</NewExternalPort><NewProtocol>TCP</NewProtocol>");opened=0;}
+    void close(){if(opened)(void)call("DeletePortMapping","<NewRemoteHost></NewRemoteHost><NewExternalPort>"+std::to_string(opened)+"</NewExternalPort><NewProtocol>"+kind+"</NewProtocol>");opened=0;}
 };
 // The part of the router's description that names the connection service.
 inline std::pair<S,S> service_in(const S& x){

@@ -70,12 +70,22 @@ jobs:
           $cc = Join-Path $env:SLY_LLVM_BIN 'x86_64-w64-mingw32-clang++.exe'
           & $rc /fo launcher.res launcher.rc
           if ($LASTEXITCODE) { throw 'Resources failed' }
-          & $cc -std=c++20 -O2 -Wall -Wextra -Werror -Wno-missing-field-initializers -static -municode -mwindows -D_WIN32_WINNT=0x0A00 launcher.cpp launcher.res -o 'sly-coop-launcher.exe' -lws2_32 -lgdiplus -lbcrypt -lversion -ladvapi32 -liphlpapi -lcomctl32 -lshell32 -lole32 -luuid -lgdi32 -luser32
+          & $cc -std=c++20 -O2 -Wall -Wextra -Werror -Wno-missing-field-initializers -static -municode -mwindows -D_WIN32_WINNT=0x0A00 launcher.cpp launcher.res -o 'sly-coop-launcher.exe' -lws2_32 -lwinhttp -lcrypt32 -lgdiplus -lbcrypt -lversion -ladvapi32 -liphlpapi -lcomctl32 -lshell32 -lole32 -luuid -lgdi32 -luser32
           if ($LASTEXITCODE) { throw 'Launcher compile failed' }
           & $cc -std=c++20 -O2 -Wall -Wextra -Wno-missing-field-initializers -static -municode -D_WIN32_WINNT=0x0A00 tests.cpp -o launcher-tests.exe -lbcrypt -lversion -ladvapi32 -lshell32 -lole32 -luuid -luser32
           if ($LASTEXITCODE) { throw 'Launcher tests compile failed' }
           & .\launcher-tests.exe
           if ($LASTEXITCODE) { throw 'Launcher tests failed' }
+          & $cc -std=c++20 -O2 -Wall -Wextra -Wno-missing-field-initializers -static -D_WIN32_WINNT=0x0A00 test_gate.cpp -o gate-tests.exe -lws2_32 -liphlpapi -lbcrypt -lwinhttp -lcrypt32 -lwinmm
+          if ($LASTEXITCODE) { throw 'Connection tests compile failed' }
+          & .\gate-tests.exe
+          if ($LASTEXITCODE) { throw 'Connection tests failed' }
+          foreach ($t in 'smooth','squeeze') {
+            & $cc -std=c++20 -O2 -Wall -Wextra -static "..\coop-shared\test_$t.cpp" -o "$t-tests.exe"
+            if ($LASTEXITCODE) { throw "$t tests compile failed" }
+            & ".\$t-tests.exe"
+            if ($LASTEXITCODE) { throw "$t tests failed" }
+          }
       - name: Upload Windows GUI launcher
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
@@ -101,4 +111,4 @@ jobs:
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" out/*.zip out/SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --verify-tag --prerelease --title "Sly Co-op R24 (Sly 2 and Sly 3)" --notes-file release/NOTES.md
+        run: gh release create "$GITHUB_REF_NAME" out/*.zip out/SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --verify-tag --prerelease --title "Sly Co-op R25 (Sly 2 and Sly 3)" --notes-file release/NOTES.md

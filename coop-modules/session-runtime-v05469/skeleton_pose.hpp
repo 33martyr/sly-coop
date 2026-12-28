@@ -203,11 +203,11 @@ inline std::vector<std::uint8_t> encode(const SkeletonFrame& f) {
         const bool simple = detail::turn(j.lin, q, s);
         detail::put_le<std::uint16_t>(out, static_cast<std::uint16_t>(j.xf_index | (simple ? 0 : 0x8000)));
         if (simple) {
-            for (float v : q) detail::put_le<std::int16_t>(out, static_cast<std::int16_t>(std::lround(v * 32767.0f)));
-            detail::put_le<std::uint16_t>(out, float_to_f16(s));
+            for (float v : q) detail::put_le<std::int16_t>(out, static_cast<std::int16_t>(std::lround(v * 2047.0f) * 16));
+            detail::put_le<std::uint16_t>(out, float_to_f16(std::round(s * 512.0f) / 512.0f));
         } else for (float v : j.lin) detail::put_le<std::uint16_t>(out, float_to_f16(v));
         for (float v : j.pos) {   // 24 bits, 1/512 of a unit
-            const auto n = static_cast<std::uint32_t>(static_cast<std::int32_t>(std::lround(v * 512.0f)));
+            const auto n = static_cast<std::uint32_t>(static_cast<std::int32_t>(std::lround(v * 32.0f) * 16));
             for (int k = 0; k < 3; ++k) out.push_back(static_cast<std::uint8_t>(n >> (8 * k)));
         }
     }

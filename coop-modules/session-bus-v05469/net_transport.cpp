@@ -2,10 +2,14 @@
 // Copyright (c) 2026 Sly2 Open Co-op contributors
 #include "net_transport.hpp"
 #include "coop-shared/net_guard.hpp"
+#include "coop-shared/squeeze.hpp"
 
 #include <algorithm>
 #include <array>
 #include <chrono>
+#include <cstdio>
+#include <cstdlib>
+#include <string>
 #include <iterator>
 #include <map>
 #include <random>
@@ -43,7 +47,7 @@ constexpr std::size_t queue_limit = 128 * 1024;
 constexpr std::size_t max_sockets = 16; // includes unauthenticated handshakes
 constexpr auto handshake_limit = std::chrono::seconds(6);
 constexpr std::size_t header = 8;
-enum class Frame : std::uint8_t { hello = 1, welcome, reject, data, challenge };
+enum class Frame : std::uint8_t { hello = 1, welcome, reject, data, challenge, small };
 enum class Action { next, stop, bad };
 
 #ifdef _WIN32
@@ -148,6 +152,26 @@ std::string os_error(const char* operation, int err) {
     return std::string(operation) + " (socket error " + std::to_string(err) + ")";
 }
 
+// S2COOP_NET_TRACE: what the bytes are spent on, by the kind of message (its first four letters).
+bool trace_sizes() { static const bool on = std::getenv("S2COOP_NET_TRACE") != nullptr; return on; }
+void count_sizes(std::span<const std::uint8_t> b, std::size_t packed) {
+    struct Sum { std::size_t n = 0, raw = 0, small = 0; };
+    static std::map<std::string,Sum> sums;
+    static auto told = Clock::now();
+    std::string kind;
+    for (std::size_t i = 4; i + 4 <= b.size() && i < 90 && kind.empty(); ++i)
+        if (std::all_of(b.begin() + std::ptrdiff_t(i), b.begin() + std::ptrdiff_t(i + 3), [](unsigned char c) { return c >= 'A' && c <= 'Z'; }) &&
+            ((b[i + 3] >= '0' && b[i + 3] <= '9') || (b[i + 3] >= 'A' && b[i + 3] <= 'Z')))
+            kind.assign(b.begin() + std::ptrdiff_t(i), b.begin() + std::ptrdiff_t(i + 4));
+    auto& s = sums[kind]; ++s.n; s.raw += b.size(); s.small += packed;
+    const std::chrono::duration<double> t = Clock::now() - told;
+    if (t.count() < 5) return;
+    told = Clock::now();
+    for (const auto& [k,v] : sums)
+        std::fprintf(stderr, "[Net] %s %.0f a second, %zu -> %zu bytes each, %.1f kB/s\n", k.empty() ? "?" : k.c_str(), v.n / t.count(), v.raw / v.n, v.small / v.n, v.small / t.count() / 1000);
+    sums.clear();
+}
+
 struct Peer {
     Socket sock;
     Bytes rx, tx;
@@ -157,6 +181,7 @@ struct Peer {
     std::uint32_t ip = 0;
     std::array<std::uint8_t,32> challenge{};
     bool closing = false;
+    squeeze::Packer packer; squeeze::Unpacker unpacker; unsigned plain = 0;
     explicit Peer(Socket s) : sock(std::move(s)) {}
     std::size_t pending() const { return tx.size() - sent; }
     bool fits(std::size_t n) const {
@@ -164,6 +189,10 @@ struct Peer {
     }
     bool queue(Frame kind, std::span<const std::uint8_t> data) {
         if (!fits(data.size())) return false;
+        // The first messages go as they are: they tell an older version that it is one.
+        Bytes packed;
+        if (kind == Frame::data && ++plain > 24 && !(packed = packer.pack(data)).empty()) { kind = Frame::small; if (trace_sizes()) count_sizes(data, packed.size()); data = packed; }
+        else if (trace_sizes()) count_sizes(data, data.size());
         if (sent && (sent >= 8192 || tx.size() + header + data.size() > queue_limit)) {
             tx.erase(tx.begin(), tx.begin() + static_cast<std::ptrdiff_t>(sent));
             sent = 0;
@@ -213,7 +242,7 @@ bool receive(Peer& p, Callback&& cb) {
     for (unsigned calls = 0; !done; ) {
         while (p.rx.size() - offset >= header) {
             const auto* h = p.rx.data() + offset;
-            if (h[0] != 'S' || h[1] != 'C' || h[2] != 1 || h[3] < 1 || h[3] > 5)
+            if (h[0] != 'S' || h[1] != 'C' || h[2] != 1 || h[3] < 1 || h[3] > 6)
                 return false;
             const auto n = (std::uint32_t(h[4]) << 24) | (std::uint32_t(h[5]) << 16) |
                            (std::uint32_t(h[6]) << 8) | std::uint32_t(h[7]);
@@ -353,6 +382,12 @@ std::vector<Event> Host::poll() {
                     peer.slot = slot; events.push_back({Kind::joined,slot,{}});
                     return Action::next;
                 }
+                if (type == Frame::small) {
+                    auto full = peer.unpacker.unpack(data);
+                    if (!full) return Action::bad;
+                    events.push_back({Kind::message,peer.slot,std::move(*full)});
+                    return Action::next;
+                }
                 if (type != Frame::data) return Action::bad;
                 events.push_back({Kind::message,peer.slot,Bytes(data.begin(),data.end())});
                 return Action::next;
@@ -478,6 +513,12 @@ std::vector<Event> Client::poll() {
                 return Action::bad;
             conn.slot = data[0]; p_->phase = Phase::active;
             events.push_back({Kind::joined,conn.slot,{}}); return Action::next;
+        }
+        if (type == Frame::small) {
+            auto full = conn.unpacker.unpack(data);
+            if (!full) return Action::bad;
+            events.push_back({Kind::message,0,std::move(*full)});
+            return Action::next;
         }
         if (type != Frame::data) return Action::bad;
         events.push_back({Kind::message,0,Bytes(data.begin(),data.end())});

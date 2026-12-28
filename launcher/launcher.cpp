@@ -8,7 +8,7 @@
 #include <objidl.h>
 #include <gdiplus.h>
 #include <windowsx.h>
-#include "net.hpp"
+#include "gate.hpp"
 #include <shobjidl.h>
 #include <atomic>
 #include <cmath>
@@ -17,21 +17,22 @@
 #include <thread>
 using namespace slylauncher;using namespace Gdiplus;
 namespace {
-constexpr UINT MsgOut=WM_APP+1,MsgDone=WM_APP+2,MsgUnpack=WM_APP+3,MsgRooms=WM_APP+4,MsgNote=WM_APP+5;
-enum Id{None,NavPlay,NavHost,NavJoin,NavSettings,NavLog,Quit,Play,Verify,OpenGame,OpenLogs,NewCode,CopyCode,Lan,BIso2,BIso3,BInstall,BRoot,PickIso,Start,Fresh,NavOptions,Pick2,Pick3,Debug,Internet,FindRooms,Room0,Room1,Room2,EditBase=100,OptBack=200,OptNext=300};
+constexpr UINT MsgOut=WM_APP+1,MsgDone=WM_APP+2,MsgUnpack=WM_APP+3,MsgRooms=WM_APP+4,MsgNote=WM_APP+5,MsgOther=WM_APP+6;
+enum Id{None,NavPlay,NavHost,NavJoin,NavSettings,NavLog,Quit,Play,Verify,OpenGame,OpenLogs,NewCode,CopyCode,BIso2,BIso3,BInstall,BRoot,PickIso,Start,Fresh,NavOptions,Pick2,Pick3,Debug,Internet,Manual,FindRooms,Room0,Room1,Room2,EditBase=100,OptBack=200,OptNext=300};
 enum class Page{play,host,join,options,settings,log};
 struct Hot{int id;RectF r;};
 HWND win{};HWND eRoom{},eAddr{},ePort{},eName{},eLog{},ePath[4]{};HBRUSH fieldBrush{};HFONT fieldFont{},monoFont{};
-Page page=Page::play;std::vector<Hot> hots;int hover=0,down=0,focus=0;float scale=1;bool lan=false,missions=false,fresh=false,internet=false,seeking=false,sought=false,busy=false,playing=false;Game game=Game::two;
+Page page=Page::play;std::vector<Hot> hots;int hover=0,down=0,focus=0;float scale=1;bool lan=false,missions=false,fresh=false,internet=false,seeking=false,sought=false,busy=false,playing=false,manual=false;std::atomic<bool> joining{false},cancel{false};Game game=Game::two;
 int health=0;W note,logText;std::vector<net::Found> found;   // health: 0 not checked, 1 checking, 2 ready, 3 problem
 Color C(BYTE r,BYTE g,BYTE b,BYTE a=255){return Color(a,r,g,b);}
 const Color Side=C(4,7,16),Ink=C(241,245,252),Soft=C(164,178,206),Dim=C(110,126,160),Gold=C(244,199,49),Line=C(34,50,86),Sel=C(20,33,64),Card=C(12,20,40,235);
+W hostCode,joinCode;   // one's own room and the friend's: one field shows whichever the page needs
 W read_field(HWND h){int n=GetWindowTextLengthW(h);W s(std::size_t(n)+1,0);GetWindowTextW(h,s.data(),n+1);s.resize(std::size_t(n));while(!s.empty()&&std::iswspace(s.back()))s.pop_back();while(!s.empty()&&std::iswspace(s.front()))s.erase(0,1);return s;}
-fs::path config(){return known(FOLDERID_LocalAppData)/L"SlyCoop"/L"launcher.ini";}
+fs::path config(){if(const W t=env(L"SLYCOOP_CONFIG");!t.empty())return t;return known(FOLDERID_LocalAppData)/L"SlyCoop"/L"launcher.ini";}
 void save(){
     std::error_code e;const auto f=config();fs::create_directories(f.parent_path(),e);if(e)return;
     auto put=[&](const wchar_t* k,const W& v){WritePrivateProfileStringW(L"launcher",k,v.c_str(),f.c_str());};
-    put(L"room",read_field(eRoom));put(L"name",read_field(eName));put(L"address",read_field(eAddr));put(L"port",read_field(ePort));put(L"lan",lan?L"1":L"0");put(L"internet",internet?L"1":L"0");put(L"missions",missions?L"1":L"0");
+    (page==Page::join?joinCode:hostCode)=read_field(eRoom);put(L"room",hostCode);put(L"join",joinCode);put(L"name",read_field(eName));put(L"address",read_field(eAddr));put(L"port",read_field(ePort));put(L"lan",lan?L"1":L"0");put(L"internet",internet?L"1":L"0");put(L"manual",manual?L"1":L"0");put(L"missions",missions?L"1":L"0");
     put(L"game",info(game).id);const wchar_t* k[]{L"iso",L"iso3",L"install",L"root"};for(int i=0;i<4;++i)put(k[i],read_field(ePath[i]));
 }
 W load(const wchar_t* k,const W& d){W b(4096,0);const DWORD n=GetPrivateProfileStringW(L"launcher",k,d.c_str(),b.data(),4096,config().c_str());b.resize(n);return b.empty()?d:b;}
@@ -41,7 +42,22 @@ Options game_options(){return {read_field(ePath[3]),read_field(ePath[2]),game};}
 // Read again only when the page opens, the game changes or an option is set.
 std::vector<std::string> shown;bool debugOn=false;
 void read_options(){const auto o=game_options();shown.clear();for(const auto& x:options())shown.push_back(o.get(x));debugOn=o.debug();}
-W new_code(){static const wchar_t a[]=L"ABCDEFGHJKLMNPQRSTUVWXYZ23456789";std::random_device r;W s=L"SLY-";for(int i=0;i<6;++i)s+=a[r()%32];return s;}
+W new_code(){return utf8(gate::new_code());}
+// The code as friends type it, tidied; empty when it is none.
+W code_field(){const W w=read_field(eRoom);std::string n;for(wchar_t c:w)n+=c<128?char(c):'?';return utf8(gate::tidy(n));}
+unsigned free_port(){net::Wsa w;net::Sock s(SOCK_STREAM,IPPROTO_TCP);auto a=net::at("127.0.0.1",0);if(bind(s.s,reinterpret_cast<sockaddr*>(&a),sizeof a))return 42951;int n=sizeof a;getsockname(s.s,reinterpret_cast<sockaddr*>(&a),&n);const unsigned p=ntohs(a.sin_port);return p==42642?42951:p;}
+// What the connection is doing, in a player's words.
+W told(const gate::Status& s,bool host,const W& code){
+    using gate::State;const W way=utf8(s.way),ping=s.ping>0?L", "+std::to_wstring(s.ping)+L" ms":W();
+    if(host)return s.friends?std::to_wstring(s.friends)+(s.friends==1?L" friend is here":L" friends are here")+(way.empty()?W():L" ("+way+ping+L")")+L". Your code: "+code:L"Your room is open. Send your friend this code: "+code;
+    switch(s.state){
+    case State::linked:return L"Connected to your friend ("+way+ping+L").";
+    case State::reaching:return L"Found your friend. Making the connection\u2026";
+    case State::lost:return L"The connection was lost. Trying again\u2026";
+    case State::failed:return W(L"Found your friend, but the two routers do not let you through to each other.")+L" Free way out: both open Radmin VPN or Hamachi in the same network there, then try again. This launcher finds it by itself.";
+    case State::refused:return s.why=="full"?L"That room is full (8 players).":s.why=="version"?L"Your friend has another version of Sly Co-op. You both need the same one.":L"That room plays the other game.";
+    default:return L"Looking for the room\u2026 Your friend has to press Host and play first.";}
+}
 // This PC's address on the home network: the adapter that has a gateway.
 W own_address(){
     ULONG n=32768;std::vector<BYTE> b(n);auto* a=reinterpret_cast<IP_ADAPTER_ADDRESSES*>(b.data());
@@ -108,7 +124,7 @@ void put(HWND h,bool show,Place p){if(show)SetWindowPos(h,nullptr,int(p.x*scale)
 constexpr float side=244;
 void layout(){
     float w,h;size_of(w,h);const bool room=page==Page::host||page==Page::join;const float x=side+48;
-    put(eRoom,room,{x+14,h-330,250,24});put(eAddr,room,{x+14,h-250,170,24});put(ePort,room,{x+214,h-250,74,24});
+    put(eRoom,room,{x+14,h-330,250,24});put(eAddr,room&&manual,{x+14,h-250,170,24});put(ePort,room&&manual,{x+214,h-250,74,24});
     for(int i=0;i<4;++i)put(ePath[i],page==Page::settings,{x+14,136+float(i)*80,w-x-48-14-134,24});
     put(eName,page==Page::settings,{x+14,456,250,24});put(eLog,page==Page::log,{x+12,112,w-x-48-24,h-112-72});InvalidateRect(win,nullptr,FALSE);
 }
@@ -142,16 +158,16 @@ void paint(Graphics& g){
     }
     g.DrawLine(&ln,15.f,h-204,side-15,h-204);
     {const RectF r(8,h-90,side-16,48);if(hover==Quit||focus==Quit)box(g,r,10,C(12,20,40));icon(g,0xE7E8,RectF(20,h-90,28,48),17,Soft);text(g,L"Quit",RectF(58,h-90,120,48),15,Soft);hot(Quit,r);}
-    text(g,L"R24",RectF(21,h-34,60,20),12,Dim);
+    text(g,L"R25",RectF(21,h-34,60,20),12,Dim);
     const float x=side+48,rx=w-48-340;
     if(page==Page::play||page==Page::host||page==Page::join){
         const bool ready=!busy;
-        button(g,Play,RectF(rx,h-404,340,58),playing?W(L"Playing…"):busy?W(L"Checking…"):!has_iso()?L"Choose your "+W(info(game).name)+L" ISO":W(page==Page::play?L"Play":page==Page::host?L"Host and play":L"Join and play"),busy?0:0xE768,true,ready);
+        button(g,Play,RectF(rx,h-404,340,58),joining?W(L"Cancel"):playing?W(L"Playing…"):busy?W(L"Checking…"):!has_iso()?L"Choose your "+W(info(game).name)+L" ISO":W(page==Page::play?L"Play":page==Page::host?L"Host and play":L"Join and play"),busy?0:0xE768,true,ready||joining);
         button(g,Verify,RectF(rx,h-334,340,38),L"Check files",0xE73E,false,ready);
         const bool kept=has_progress(read_field(ePath[3]),game,missions);   // what the last game left: go on, or start over
         if(kept)button(g,Fresh,RectF(rx+206,h-286,134,38),fresh?L"Start over":L"Continue",fresh?0xE72C:0xE768,false,ready);
         button(g,Start,RectF(rx,h-286,kept?198.f:340.f,38),game==Game::three?(missions?L"Venice: missions":L"Venice: free roam"):missions?L"Paris: missions":L"Paris: free roam",0xE707,false,ready);
-        if(page==Page::join){   // rooms that answered on the home network
+        if(page==Page::join&&manual){   // rooms that answered on the home network
             box(g,RectF(rx,h-236,340,152),8,C(9,15,32,225),Line);text(g,L"Rooms on your network",RectF(rx+14,h-232,200,30),13,Soft,FontStyleBold);
             if(!seeking)link(g,FindRooms,RectF(rx+222,h-232,110,30),sought?L"Again":L"Search",0xE72C);
             for(int i=0;i<3&&i<int(found.size());++i){
@@ -166,19 +182,26 @@ void paint(Graphics& g){
             link(g,OpenLogs,RectF(rx+14,h-202,320,30),L"Open game logs",0xE8B7);
         }
         if(page!=Page::play){
-            field(g,{x+14,h-330,250,24},L"Room code");field(g,{x+14,h-250,170,24},page==Page::host?L"Your IP address":L"Host's IP address");field(g,{x+214,h-250,74,24},L"Port");
-            if(page==Page::host)link(g,NewCode,RectF(x+296,h-333,90,30),L"New",0xE72C);
-            link(g,CopyCode,RectF(x+(page==Page::host?386.f:296.f),h-333,100,30),L"Copy",0xE8C8);
-            const auto flip=[&](int id,float y,bool on,const wchar_t* s){box(g,RectF(x,y,44,22),11,on?C(40,130,88):C(30,40,66),on?C(70,170,120):Line);SolidBrush k(Ink);g.FillEllipse(&k,on?x+24:x+3,y+2.5f,17.f,17.f);
-                if(focus==id){Pen p(Gold,1.5f);g.DrawRectangle(&p,x-3,y-3,50.f,28.f);}text(g,s,RectF(x+56,y-4,rx-x-60,30),14,Soft);hot(id,RectF(x,y-3,rx-x-10,28));};
-            flip(Lan,h-207,lan,L"Play with other PCs");
-            if(page==Page::host&&lan)flip(Internet,h-180,internet,L"Also over the internet (opens a port on my router while I play)");
+            const bool host=page==Page::host;field(g,{x+14,h-330,250,24},host?L"Your room code":L"Your friend's code");
+            if(host)link(g,NewCode,RectF(x+296,h-333,90,30),L"New",0xE72C);
+            link(g,CopyCode,RectF(x+(host?386.f:296.f),h-333,100,30),host?L"Copy":L"Paste",host?0xE8C8:0xE77F);
+            const auto flip=[&](int id,float y,bool on,const wchar_t* t){box(g,RectF(x,y,44,22),11,on?C(40,130,88):C(30,40,66),on?C(70,170,120):Line);SolidBrush k(Ink);g.FillEllipse(&k,on?x+24:x+3,y+2.5f,17.f,17.f);
+                if(focus==id){Pen q(Gold,1.5f);g.DrawRectangle(&q,x-3,y-3,50.f,28.f);}text(g,t,RectF(x+56,y-4,rx-x-60,30),14,Soft);if(!busy)hot(id,RectF(x,y-3,rx-x-10,28));};
+            if(manual){
+                field(g,{x+14,h-250,170,24},host?L"Your IP address":L"Host's IP address");field(g,{x+214,h-250,74,24},L"Port");
+                if(host)flip(Internet,h-207,internet,L"Ask my router to open the port");
+            }else{
+                const wchar_t* lines[]{host?L"1.  Press Host and play.":L"1.  Paste the code your friend sent you.",host?L"2.  Send the code to your friend. That is all they need.":L"2.  Press Join and play. The rest happens by itself."};
+                for(int k=0;k<2;++k)text(g,lines[k],RectF(x,h-284+float(k)*26,rx-x-16,26),15,Ink);
+                text(g,L"Free, nothing to install. Works over your home network and the internet. Radmin VPN and Hamachi are used by themselves when they are open.",RectF(x,h-228,rx-x-16,44),13,Dim,FontStyleRegular,StringAlignmentNear,StringAlignmentNear,true);
+            }
+            flip(Manual,h-180,manual,L"Connect by address instead (for experts)");
         }
         const Color dot=health==2?C(74,214,120):health==3?C(255,110,110):health==1?Gold:C(126,144,186);
         float px=pill(g,x,h-152,!has_iso()?L"ISO needed":health==2?L"Ready to play":health==3?L"Needs attention":health==1?L"Checking":L"Not checked yet",dot,health==2);
         if(px+130<rx)pill(g,px,h-152,health==2?(game==Game::three?L"Europe v1.00":L"Europe v2.01"):L"SafeHouse 0.5.469",C(126,144,186),false);
         text(g,page==Page::play?info(game).title:page==Page::host?L"Host a room":L"Join a room",RectF(x-3,h-124,rx-x,46),page==Page::play?31.f:29.f,Ink,FontStyleBold);
-        W d=note.empty()?(!has_iso()?L"Choose your own "+W(info(game).name)+L" ISO to start. You only need to do this once.":page==Page::play?W(game==Game::three?L"Plays alone, straight in Venice. To play together, use Host a room and Join a room.":L"Plays alone, straight in Paris. To play together, use Host a room and Join a room."):W(page==Page::host?L"Press Host and play first. Then your friend uses Join a room with this code, address and port.":L"Use the code, address and port the host gave you. You both need the same game selected.")):note;
+        W d=note.empty()?(!has_iso()?L"Choose your own "+W(info(game).name)+L" ISO to start. You only need to do this once.":page==Page::play?W(game==Game::three?L"Plays alone, straight in Venice. To play together, use Host a room and Join a room.":L"Plays alone, straight in Paris. To play together, use Host a room and Join a room."):W(manual?(page==Page::host?L"Your friend uses Join a room with this code, address and port, also with \"Connect by address\" on.":L"Use the code, address and port the host gave you. You both need the same game selected."):page==Page::host?L"Keep this window open while you play: it holds the connection to your friends.":L"The right game is chosen for you. Keep this window open while you play.")):note;
         text(g,d,RectF(x,h-76,w-x-48,44),15,health==3&&!note.empty()?C(255,164,164):Soft,FontStyleRegular,StringAlignmentNear,StringAlignmentNear,true);
     }else if(page==Page::options){
         text(g,L"Game options",RectF(x-3,28,400,46),29,Ink,FontStyleBold);
@@ -208,7 +231,8 @@ void paint(Graphics& g){
     }
 }
 void redraw(){InvalidateRect(win,nullptr,FALSE);}
-void go(Page p){page=p;note.clear();focus=0;if(p==Page::options)read_options();layout();}
+void show_code(){SetWindowTextW(eRoom,(page==Page::join?joinCode:hostCode).c_str());}
+void go(Page p){(page==Page::join?joinCode:hostCode)=read_field(eRoom);page=p;show_code();note.clear();focus=0;if(p==Page::options)read_options();layout();}
 void choose(Game g){if(busy||g==game)return;game=g;health=0;note.clear();if(page==Page::options)read_options();save();redraw();}
 void set_option(int i,int step){
     if(busy||i<0||std::size_t(i)>=options().size())return;const auto o=game_options();const auto& x=options()[std::size_t(i)];
@@ -220,17 +244,21 @@ void log(const W& s){
     if(logText.size()>120000)logText.erase(0,logText.size()-90000);
     SetWindowTextW(eLog,logText.c_str());SendMessageW(eLog,EM_SETSEL,WPARAM(logText.size()),LPARAM(logText.size()));SendMessageW(eLog,EM_SCROLLCARET,0,0);
 }
-struct Done{ProcessResult r;bool dry;W last;bool unpack=false;};
+struct Done{ProcessResult r;bool dry;W last;bool unpack=false,quiet=false;};   // quiet: no game was started; `last` says why
 void run(bool dry){
     if(busy)return;
-    Settings s;s.role=page==Page::host?Role::host:page==Page::join?Role::guest:Role::ui;s.room=read_field(eRoom);s.address=read_field(eAddr);s.port=read_field(ePort);s.lan=lan;s.missions=missions;s.fresh=fresh;if(!dry)fresh=false;s.internet=internet&&lan&&page==Page::host;s.name=read_field(eName);
+    Settings s;s.role=page==Page::host?Role::host:page==Page::join?Role::guest:Role::ui;s.room=read_field(eRoom);s.address=read_field(eAddr);s.port=read_field(ePort);s.lan=lan;s.missions=missions;s.fresh=fresh;if(!dry)fresh=false;s.internet=internet&&manual&&page==Page::host;s.name=read_field(eName);
     s.game=game;s.iso=read_field(ePath[iso_field()]);s.root=read_field(ePath[3]);s.install=read_field(ePath[2]);
-    save();busy=true;playing=!dry;health=dry?1:health;note=dry?L"Checking the game files…":L"The game is opening. You can minimise this window.";redraw();
-    std::thread([s,dry,to=win]()mutable{
+    const bool by_code=!manual&&s.role!=Role::ui;
+    if(by_code){W c=code_field();if(c.empty()){if(s.role==Role::host)c=new_code();else if(!dry){note=L"Type or paste your friend's code. It looks like SLY-ABCDE-FGHJK.";health=0;SetFocus(eRoom);redraw();return;}else c=new_code();}   // a check of the files needs no code
+        if(s.role==Role::host||!code_field().empty())SetWindowTextW(eRoom,c.c_str());s.room=c;s.address=L"127.0.0.1";s.lan=false;s.port=std::to_wstring(s.role==Role::host?free_port():42950u);}
+    else if(s.role!=Role::ui)s.lan=lan=ip_kind(where(s.address).host)!=IP::loopback;
+    cancel=false;save();busy=true;playing=!dry;health=dry?1:health;note=dry?L"Checking the game files…":L"The game is opening. You can minimise this window.";redraw();
+    std::thread([s,dry,by_code,to=win]()mutable{
         auto d=std::make_unique<Done>();d->dry=dry;std::string rest;
         auto line=[&](std::string t){auto o=std::make_unique<W>(utf8(t)+L"\n");if(t.find_first_not_of(" \r\n")!=std::string::npos)d->last=utf8(t);if(PostMessageW(to,MsgOut,0,LPARAM(o.get())))o.release();};
         auto stop=[&](const W& e){d->r={false,1,e};if(PostMessageW(to,MsgDone,0,LPARAM(d.get())))d.release();};
-        if(s.role!=Role::ui){   // the address may carry its port, and a friend's may be a name
+        if(s.role!=Role::ui&&!by_code){   // the address may carry its port, and a friend's may be a name
             const Where a=where(s.address);s.address=a.host;if(a.port)s.port=*a.port;
             if(s.role==Role::guest&&host_name(s.address)){const std::string n(s.address.begin(),s.address.end()),ip=net::look_up(n);if(ip.empty())return stop(L"No such address: "+s.address+L". Check the name and your internet connection.");
                 auto o=std::make_unique<W>(s.address+L" is "+utf8(ip)+L"\n");if(PostMessageW(to,MsgOut,0,LPARAM(o.get())))o.release();s.address=utf8(ip);}
@@ -245,9 +273,23 @@ void run(bool dry){
         if(!p.plan){if(p.unpack){say(p.error);d->unpack=true;d->r={true,0,{}};if(PostMessageW(to,MsgDone,0,LPARAM(d.get())))d.release();return;}return stop(p.error);}
         for(const auto& t:p.plan->notes)say(t);
         if(dry){d->r={true,0,{}};if(PostMessageW(to,MsgDone,0,LPARAM(d.get())))d.release();return;}
+        const auto show=[&](const W& t){say(t);auto o=std::make_unique<W>(t);if(PostMessageW(to,MsgNote,0,LPARAM(o.get())))o.release();};
+        std::unique_ptr<net::Wsa> sockets;std::unique_ptr<gate::Gate> way;
+        if(by_code){
+            sockets=std::make_unique<net::Wsa>();gate::Config c;c.host=s.role==Role::host;c.game=s.game==Game::three?3:2;c.code=std::string(s.room.begin(),s.room.end());c.game_port=*port_number(s.port);
+            way=std::make_unique<gate::Gate>(std::move(c));
+            if(s.role==Role::guest){   // first the connection, then the game
+                joining=true;show(told(way->status(),false,s.room));gate::State last=gate::State::starting;gate::Status q;const auto start=net::now();
+                for(;;){Sleep(100);q=way->status();if(cancel||q.state==gate::State::linked||q.state==gate::State::refused||q.state==gate::State::failed||net::now()-start>300000)break;if(q.state!=last){last=q.state;show(told(q,false,s.room));}}
+                joining=false;
+                if(q.state==gate::State::refused&&q.why=="game"&&!cancel){PostMessageW(to,MsgOther,q.game,0);d->r={true,0,{}};d->quiet=true;if(PostMessageW(to,MsgDone,0,LPARAM(d.get())))d.release();return;}
+                if(cancel||q.state!=gate::State::linked){d->quiet=true;d->r={true,0,{}};d->last=cancel?W(L"Stopped looking."):q.state==gate::State::refused||q.state==gate::State::failed?told(q,false,s.room):q.board?W(L"Nobody is hosting with that code right now. Check the code, and that your friend pressed Host and play."):W(L"The room was not found, and this PC could not reach the internet service that helps friends meet. Check your connection.");if(PostMessageW(to,MsgDone,0,LPARAM(d.get())))d.release();return;}
+                show(told(q,false,s.room));p.plan->environment[L"S2COOP_MOTOR_PORT"]=std::to_wstring(way->local_port());
+            }
+        }
         const Profile profile(*p.plan);if(!profile.error().empty())return stop(profile.error());
         p.plan->folder=profile.path();p.plan->arguments.push_back(L"--user-dir");p.plan->arguments.push_back(profile.path().native());
-        std::ofstream file(profile.path()/L"coop.log",std::ios::binary);file<<"Sly Co-op R24, "<<(s.game==Game::three?"Sly 3":"Sly 2")<<'\n';
+        std::ofstream file(profile.path()/L"coop.log",std::ios::binary);file<<"Sly Co-op R25, "<<(s.game==Game::three?"Sly 3":"Sly 2")<<'\n';
         // The game prints a lot: keep what helps, and never let the window fall behind.
         auto keep=[&](const std::string& t){
             if(t.starts_with("[Share] guard "))return;
@@ -255,6 +297,14 @@ void run(bool dry){
             if(ours||t.starts_with("[Native puppet]")||t.starts_with("[Hero]")||t.starts_with("[Room]"))file<<t<<'\n'<<std::flush;
             if(ours&&t.find("status")==std::string::npos)line(t);
         };
+        // While the game runs: say who is there, and let the router help friends whose own router is strict.
+        std::atomic<bool> over{false};std::thread news;
+        if(way)news=std::thread([&]{
+            net::Router box;if(s.role==Role::host){const W a=own_address();const std::string own(a.begin(),a.end());if(!own.empty())box=net::find_router(own,1500);
+                if(box&&!over&&box.open(way->port,"UDP")){const auto out=box.outside();if(slycoop::guard::reach(out)==slycoop::guard::Reach::internet)way->also_at(gate::addr(out,way->port));}}
+            W last;for(int n=0;!over;++n){Sleep(100);if(n%10)continue;const auto q=way->status();const W t=told(q,s.role==Role::host,s.room);W key=t;if(const auto c=key.find(L" ms");c!=W::npos)key.erase(key.rfind(L',',c),c+3-key.rfind(L',',c));
+                if(key!=last||n%50==0){auto o=std::make_unique<W>(t);if(key!=last){auto l=std::make_unique<W>(t+L"\n");if(PostMessageW(to,MsgOut,0,LPARAM(l.get())))l.release();}last=key;if(PostMessageW(to,MsgNote,0,LPARAM(o.get())))o.release();}}
+            box.close();});
         net::Router router;std::unique_ptr<net::Wsa> wsa;
         if(s.internet){
             wsa=std::make_unique<net::Wsa>();say(L"Asking your router to let friends in...");const std::string own(s.address.begin(),s.address.end());const unsigned port=*port_number(s.port);router=net::find_router(own);
@@ -264,7 +314,7 @@ void run(bool dry){
             else tell(router?L"Your router refused. Open TCP port "+s.port+L" to "+s.address+L" in its settings, or use a private network app such as Tailscale.":L"Your router did not answer. Turn on UPnP there, or open TCP port "+s.port+L" to "+s.address+L" by hand.");
         }
         d->r=run_plan(*p.plan,[&](const std::string& c){rest+=c;for(std::size_t i;(i=rest.find('\n'))!=std::string::npos;rest.erase(0,i+1))keep(rest.substr(0,i));});
-        router.close();
+        router.close();over=true;if(news.joinable())news.join();way.reset();
         if(!rest.empty())keep(rest);
         file<<"Game closed "<<d->r.exit_code<<'\n';
         if(PostMessageW(to,MsgDone,0,LPARAM(d.get())))d.release();
@@ -288,17 +338,24 @@ void take_room(int i){
     SetFocus(eRoom);SendMessageW(eRoom,EM_SETSEL,0,-1);redraw();
 }
 void open_folder(fs::path p){std::error_code e;if(dir(p))ShellExecuteW(win,L"open",p.c_str(),nullptr,nullptr,SW_SHOWNORMAL);else{note=L"No logs yet: they appear after your first game.";redraw();}}
+void paste_code(){
+    W s;if(OpenClipboard(win)){if(HANDLE m=GetClipboardData(CF_UNICODETEXT))if(const auto* q=static_cast<const wchar_t*>(GlobalLock(m))){s.assign(q,wcsnlen(q,400));GlobalUnlock(m);}CloseClipboard();}
+    // the code may sit in the middle of a message
+    std::string n;for(wchar_t c:s)n+=c<128?char(c):' ';std::string found_code=gate::tidy(n);for(std::size_t i=0;found_code.empty()&&i<n.size();++i)if((i==0||!std::isalnum(static_cast<unsigned char>(n[i-1])))&&(n.compare(i,3,"SLY")==0||n.compare(i,3,"sly")==0||n.compare(i,3,"Sly")==0))found_code=gate::tidy(n.substr(i,15));
+    if(found_code.empty())note=L"There is no room code to paste. Copy the code your friend sent you first.";else{SetWindowTextW(eRoom,utf8(found_code).c_str());note=L"Code pasted. Press Join and play.";save();}redraw();
+}
 void copy_code(){
+    if(!manual&&code_field().empty())SetWindowTextW(eRoom,new_code().c_str());save();
     const W s=read_field(eRoom);if(!OpenClipboard(win))return;EmptyClipboard();
     if(HGLOBAL m=GlobalAlloc(GMEM_MOVEABLE,(s.size()+1)*sizeof(wchar_t))){if(void* q=GlobalLock(m)){std::memcpy(q,s.c_str(),(s.size()+1)*sizeof(wchar_t));GlobalUnlock(m);if(!SetClipboardData(CF_UNICODETEXT,m))GlobalFree(m);}else GlobalFree(m);}
-    CloseClipboard();note=L"Code copied.";redraw();
+    CloseClipboard();note=manual?L"Code copied.":L"Code copied. Send it to your friend, then press Host and play.";redraw();
 }
 void act(int id){
     switch(id){
     case NavPlay:go(Page::play);break;case NavHost:go(Page::host);break;case NavJoin:go(Page::join);break;case NavOptions:go(Page::options);break;case NavSettings:go(Page::settings);break;case Pick2:choose(Game::two);break;case Pick3:choose(Game::three);break;case Debug:set_debug();break;case NavLog:go(Page::log);break;
-    case Quit:SendMessageW(win,WM_CLOSE,0,0);break;case Play:if(has_iso())run(false);else pick(iso_field());break;case Verify:run(true);break;
+    case Quit:SendMessageW(win,WM_CLOSE,0,0);break;case Play:if(joining){cancel=true;break;}if(has_iso())run(false);else pick(iso_field());break;case Verify:run(true);break;
     case OpenGame:open_folder(read_field(ePath[3]));break;case OpenLogs:open_folder(fs::path(read_field(ePath[3]))/L"local"/L"profiles");break;
-    case NewCode:SetWindowTextW(eRoom,new_code().c_str());save();break;case CopyCode:copy_code();break;case Lan:lan=!lan;note.clear();if(page==Page::host){const W a=lan?own_address():L"127.0.0.1";if(!a.empty())SetWindowTextW(eAddr,a.c_str());else note=L"I could not find this PC's network address. Type it in.";}save();redraw();break;
+    case NewCode:SetWindowTextW(eRoom,new_code().c_str());save();break;case CopyCode:if(page==Page::join)paste_code();else copy_code();break;case Manual:manual=!manual;note.clear();if(!manual&&page==Page::host&&code_field().empty())SetWindowTextW(eRoom,new_code().c_str());if(manual&&page==Page::host){const W a=own_address();if(!a.empty())SetWindowTextW(eAddr,a.c_str());}save();layout();break;
     case Internet:internet=!internet;note.clear();save();redraw();break;case FindRooms:find_rooms();break;case Room0:case Room1:case Room2:take_room(id-Room0);break;
     case PickIso:pick(iso_field());break;case Start:missions=!missions;fresh=false;save();redraw();break;case Fresh:fresh=!fresh;redraw();break;
     case BIso2:case BIso3:case BInstall:case BRoot:pick(id-BIso2);break;
@@ -324,7 +381,7 @@ LRESULT CALLBACK proc(HWND h,UINT m,WPARAM w,LPARAM l){
     switch(m){
     case WM_CREATE:{
         win=h;scale=float(GetDpiForWindow(h))/96;fieldBrush=CreateSolidBrush(RGB(9,15,32));const Settings d=discover();
-        eRoom=edit(0,load(L"room",new_code()));eAddr=edit(1,load(L"address",d.address));ePort=edit(2,load(L"port",d.port),ES_NUMBER);lan=load(L"lan",L"0")==L"1";internet=load(L"internet",L"0")==L"1";missions=load(L"missions",L"0")==L"1";eName=edit(8,load(L"name",L""));SendMessageW(eName,EM_SETLIMITTEXT,16,0);SendMessageW(eRoom,EM_SETLIMITTEXT,25,0);SendMessageW(eAddr,EM_SETLIMITTEXT,120,0);SendMessageW(ePort,EM_SETLIMITTEXT,5,0);
+        eRoom=edit(0,load(L"room",new_code()));eAddr=edit(1,load(L"address",d.address));ePort=edit(2,load(L"port",d.port),ES_NUMBER);lan=load(L"lan",L"0")==L"1";internet=load(L"internet",L"0")==L"1";manual=load(L"manual",L"0")==L"1";if(!manual&&code_field().empty())SetWindowTextW(eRoom,new_code().c_str());hostCode=read_field(eRoom);joinCode=load(L"join",L"");missions=load(L"missions",L"0")==L"1";eName=edit(8,load(L"name",L""));SendMessageW(eName,EM_SETLIMITTEXT,16,0);SendMessageW(eRoom,EM_SETLIMITTEXT,25,0);SendMessageW(eAddr,EM_SETLIMITTEXT,120,0);SendMessageW(ePort,EM_SETLIMITTEXT,5,0);
         game=load(L"game",L"sly2")==L"sly3"?Game::three:Game::two;
         const fs::path found[]{find_iso(d.root,Game::two),find_iso(d.root,Game::three),d.install,d.root};const wchar_t* k[]{L"iso",L"iso3",L"install",L"root"};
         // The launcher's own folder always wins, so an unpacked copy never starts another one.
@@ -349,9 +406,13 @@ LRESULT CALLBACK proc(HWND h,UINT m,WPARAM w,LPARAM l){
     case MsgNote:{std::unique_ptr<W> s(reinterpret_cast<W*>(l));note=*s;redraw();return 0;}
     case MsgUnpack:playing=!w;note=w?L"Unpacking your disc. This happens once and takes a few minutes…":L"The game is opening. You can minimise this window.";redraw();return 0;
     case MsgDone:{std::unique_ptr<Done> d(reinterpret_cast<Done*>(l));busy=playing=false;const bool ok=d->r.started&&!d->r.exit_code;health=ok?(d->unpack?0:2):3;
+        if(d->quiet){health=0;if(!d->last.empty())note=d->last;log(note+L"\n");redraw();return 0;}
         note=d->unpack?d->last:ok?(d->dry?L"Everything checks out. You can play.":L"The game closed normally."):(d->dry?L"The check failed: ":L"The game stopped with an error: ")+(d->r.error.empty()?d->last:d->r.error);
         log(note+L"\n");redraw();return 0;}
-    case WM_CLOSE:if(playing&&MessageBoxW(h,L"The game is still open. If you close the launcher the game goes on, but its log stops. Close?",L"Sly Co-op",MB_YESNO|MB_ICONQUESTION)!=IDYES)return 0;save();DestroyWindow(h);return 0;
+    case MsgOther:{const Game g=w==3?Game::three:Game::two;PostMessageW(h,MsgOther+1,0,LPARAM(g));return 0;}
+    case MsgOther+1:{if(busy){PostMessageW(h,MsgOther+1,0,l);Sleep(10);return 0;}choose(Game(l));note=L"That room plays "+W(info(game).name)+L", so I switched to it.";if(has_iso())run(false);else{note+=L" Choose your ISO to go on.";redraw();}return 0;}
+    case WM_APP+20:act(Play);return 0;
+    case WM_CLOSE:if(playing&&!joining&&MessageBoxW(h,L"The game is still open. This launcher holds the connection to your friends: if you close it, they lose you. Close?",L"Sly Co-op",MB_YESNO|MB_ICONQUESTION)!=IDYES)return 0;save();DestroyWindow(h);return 0;
     case WM_DESTROY:PostQuitMessage(0);return 0;
     }
     return DefWindowProcW(h,m,w,l);
@@ -366,6 +427,7 @@ int WINAPI wWinMain(HINSTANCE i,HINSTANCE,PWSTR cmd,int show){
     HWND h=CreateWindowExW(0,c.lpszClassName,L"Sly Co-op",WS_OVERLAPPEDWINDOW|WS_CLIPCHILDREN,CW_USEDEFAULT,CW_USEDEFAULT,r.right-r.left,r.bottom-r.top,nullptr,nullptr,i,nullptr);
     if(!h)return 1;if(args.find(L"--page=host")!=W::npos)go(Page::host);if(args.find(L"--page=join")!=W::npos)go(Page::join);if(args.find(L"--game=3")!=W::npos)game=Game::three;if(args.find(L"--page=options")!=W::npos)go(Page::options);if(args.find(L"--page=settings")!=W::npos)go(Page::settings);
     ShowWindow(h,show);
+    if(args.find(L"--go")!=W::npos)PostMessageW(h,WM_APP+20,0,0);   // tests: press the big button
     for(MSG m;GetMessageW(&m,nullptr,0,0)>0;){
         if(m.message==WM_KEYDOWN){
             if(m.wParam==VK_TAB){step_focus(GetKeyState(VK_SHIFT)<0);continue;}

@@ -287,6 +287,7 @@ public:
             if(motor_)for(auto& v:heroes_.capture(world,scene,alos,*motor_)){
                 std::erase_if(samples,[&](const auto& q){return q.source.slot==v.source.slot;});samples.push_back(std::move(v));
             }
+            if(FCutsceneActive())samples.clear();   // a scene is played for its own actors: friends step out of the picture
             slycoop::smooth::show(samples);
             puppet_.update(world,scene,alos,ctx,samples);
             OpenAvatarClearCustom();
@@ -471,7 +472,7 @@ public:
         const auto cnr=motor_->cnr_snapshot();
         const bool showCnr=cnr.phase!=slycoop::cnr05469::Phase::lobby;
         std::array<slycoop::bridge::Marker,slycoop::state::max_players> markers{};
-        const auto count=renderMarkers(g_psw,markers);
+        const auto count=FCutsceneActive()?std::size_t(0):renderMarkers(g_psw,markers);
         if(!count && !showCnr) return;
         const auto shape=ProjectionForDisplay(glm::radians(view.fovY));
         CAMERA picture=view;

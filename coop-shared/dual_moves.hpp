@@ -8,7 +8,7 @@
 #include <cmath>
 #include <span>
 namespace slycoop::dual {
-enum Move:int{none,torpedo_=2,idle,run,guard,slash_right,slash_left,cross,slam,rise,whirl};
+enum Move:int{none,torpedo_=2,idle,run,guard,slash_right,slash_left,cross,slam,rise,whirl,leap,fall,tuck};
 struct Vec{float x=0,y=0,z=0;};
 // Hands and canes are told in the chest's own frame, so they turn with it. A cane is the way its hook points.
 struct Shape{
@@ -25,6 +25,9 @@ struct Key{float t;Shape s;};
 inline constexpr Shape ready {{0,0,-10},      8, 14, 0, -6, {26,-32,38},{.45f,-.35f,.82f}, {32,24,34},{-.55f,.55f,-.62f}, {-22,-20,-70},{22,18,-70},0};
 inline constexpr Shape easy  {{0,0,0},        0,  0, 0,  0, {30,-34,40},{.35f,-.3f,.88f},{10,40,26},{-.7f,.3f,.62f},  {0,-14,-70},{6,14,-70},0};
 inline constexpr Shape swept {{0,0,-6},       0, 24, 0,  0, {-26,-34,26},{-.92f,-.25f,.28f},{-26,34,26},{-.92f,.25f,.28f}, {0,-14,-70},{6,14,-70},0};
+inline constexpr Shape leaping{{0,0,0},      0,  0, 0,  0, {-4,-52,40},{-.55f,-.72f,-.42f}, {-4,52,40},{-.55f,.72f,-.42f}, {0,-14,-70},{6,14,-70},0};
+inline constexpr Shape falling{{0,0,0},      0,  0, 0,  0, {4,-54,78},{-.35f,-.55f,.76f},  {4,54,78},{-.35f,.55f,.76f},   {0,-14,-70},{6,14,-70},0};
+inline constexpr Shape tucked {{0,0,0},      0,  0, 0,  0, {30,-12,30},{.1f,.9f,.42f},     {34,12,40},{.1f,-.9f,.42f},    {0,-14,-70},{6,14,-70},0};
 inline constexpr Key slash_keys[]={
     {0.00f,{{-6,0,-10}, -50, 4, -6, 34, {-10,-50,62},{-.55f,-.55f,.62f}, {34,16,38},{-.5f,.7f,-.4f},   {-24,-22,-70},{20,18,-70},0}},
     {0.07f,{{2,0,-13},  -18,12, -4, 14, {32,-46,52},{.55f,-.8f,.2f},     {30,22,36},{-.6f,.6f,-.45f},  {-24,-22,-70},{28,18,-70},0}},
@@ -63,8 +66,10 @@ inline Shape shape(int move,float t,float clock){
     case whirl:{Shape s=at(whirl_keys,t);s.spin=720.f*ease(t/.52f);return s;}
     case idle:{Shape s=easy;s.hand_r.z+=1.2f*wave(2.f);s.hand_l.z+=1.f*wave(2.f);return s;}
     case run:{Shape s=swept;s.hand_r.x+=7*wave(11.f);s.hand_l.x-=7*wave(11.f);return s;}
+    case leap:return leaping;case tuck:return tucked;
+    case fall:{Shape s=falling;s.hand_r.z+=4*wave(13.f);s.hand_l.z-=4*wave(13.f);return s;}
     default:{Shape s=ready;s.hand_r.z+=2*wave(5.f);s.hand_l.z+=2*wave(5.f+.7f);return s;}
     }
 }
-inline bool whole(int move){return move>=slash_right;}   // the whole body, else only the arms
+inline bool whole(int move){return move>=slash_right&&move<=whirl;}   // the whole body, else only the arms
 }
