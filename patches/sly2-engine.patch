@@ -1,0 +1,679 @@
+--- a/Sly2-Release/breakable.cpp
++++ b/Sly2-Release/breakable.cpp
+@@ -11,0 +12 @@
++#include <algorithm>
+@@ -39,0 +41 @@
++#include <glm/glm.hpp>
+@@ -44,0 +47,2 @@
++void OpenShareBroke(const LO* p, int now, bool again);  // (co-op) coop-shared/things.hpp
++
+@@ -280,0 +285 @@
++    const int curBefore = b.icur;
+@@ -290,0 +296 @@
++    if (b.icur != curBefore || ev.n <= 0) OpenShareBroke(plo, b.icur, b.icur == curBefore);   // (co-op)
+@@ -542,0 +549,24 @@
++// (co-op) A friend broke it: the same steps here, with no coins and nobody to blame.
++bool OpenShareBreak(int oid, const glm::vec3& at, int now, bool again)
++{
++    LO* best = nullptr;
++    float d = 150.0f;
++    if (g_psw)
++        for (const auto& p : g_psw->aploAll)
++            if (p && p->oid == oid && FBreakable(p.get()))
++                if (const float s = glm::length(PosLoWorld(p.get()) - at); s < d) { d = s; best = p.get(); }
++    if (!best) return false;
++    BRK& b = Brk(best);
++    if (b.icur < 0) return false;
++    const auto hit = [&] { b.ploHit = nullptr; b.grfHit = 0; if (FValidEvent(b)) b.n158 = std::max(0, b.aev[static_cast<size_t>(b.icur)].n - 1); RunHit(best); };
++    if (again) { if (b.icur == now && FValidEvent(b) && b.aev[static_cast<size_t>(b.icur)].n <= 0) { hit(); return true; } return false; }
++    bool any = false;
++    for (int n = 0; n < 16 && b.icur < now && FValidEvent(b); ++n)
++    {
++        const int was = b.icur;
++        hit();
++        any = true;
++        if (b.icur == was) break;
++    }
++    return any;
++}
+--- a/Sly2-Release/damage.cpp
++++ b/Sly2-Release/damage.cpp
+@@ -2,0 +3 @@
++#include "share-v05469/hooks.hpp"
+@@ -6,0 +8 @@
++#include "mission-r12-v05469/native_jobs.hpp"
+@@ -997,0 +1000,2 @@
++        if (OpenShareFallen(pa)) return;   // (co-op: a friend may still help; OpenRescueRestart sends the event if nobody does)
++        slycoop::jobs12::events.native_loss(g_psw,pa->palo); // observation only: preserve stock restart
+@@ -1005,0 +1010,37 @@
++}
++
++// (co-op: reviving a friend, share-v05469/rescue.hpp)
++void OpenRescueGetUp(ACTOR* pa)
++{
++    DAMAGE& d = Dmg(pa);
++    if (d.pcount) *d.pcount = std::max(d.cCapacity / 2, 1);
++    d.nFlash = 1;
++    d.tFlash = g_clock.t;
++    d.pfnNext = nullptr;
++    SetAloEyesClosed(pa->palo, 0.0f);
++    if (pa->nSubDF4 != -1) SetDamageState(pa, 0);
++}
++void OpenRescueRestart(ACTOR* pa)
++{
++    slycoop::jobs12::events.native_loss(g_psw, pa->palo);
++    BroadcastTaskEvent(g_psw, 0x10, pa->palo);
++}
++bool OpenRescueLost(ACTOR* pa) { return pa->nSubDF4 == 10 || pa->nSubDF4 == 11; }
++void OpenRescueAshore(ACTOR* pa)
++{
++    const SAFEGROUND::ENTRY e = EntryBestSafe(pa);
++    const glm::vec3 r = PosSafeEntry(pa, e);
++    const int c = pa->safe.c;
++    SetStepPos(pa, r - glm::vec3(pa->vecBase));
++    pa->safe.c = c;
++    SetAloVelocityTo(pa->palo, glm::vec3(0.0f));
++    if (g_psw && pa->palo == PloPoCurrent(g_psw)) CutCm(&g_cm);
++    SetDamageState(pa, 9);
++}
++void OpenRescueTestFall(ACTOR* pa)
++{
++    CTMSG m;
++    const char* kind = std::getenv("S2COOP_TESTFALL_KIND");
++    m.grfFilter = kind ? uint32_t(std::strtoul(kind, nullptr, 0)) : 0x200u;
++    m.nState = -Dmg(pa).cCapacity;
++    FAcceptDamage(pa, &m);
+--- a/Sly2-Release/game.cpp
++++ b/Sly2-Release/game.cpp
+@@ -130,0 +131,9 @@
++#include "open-sly-combined/config.hpp"
++#include "session-runtime-v05469/runtime.hpp"
++#include "world-contact-v05469/world_runtime.hpp"
++#include "coop-shared/share_runtime.hpp"
++#include "esc-native-v05469/esc_native_hooks.hpp"
++#include "esc-native-v05469/r10_binding.hpp"
++#include "native-room-ui-v05469/native.hpp"
++#include "native-room-ui-v05469/room_controller.hpp"
++#include "native-room-ui-v05469/room_ui_hooks.hpp"
+@@ -577 +586,23 @@
+-    open_sly_presence::Session openPresence;
++    if (!open_sly_combined::allow()) return 2;
++    slycoop::motor05469::Runtime openMotor(true); // configured room uses the same UI controller
++    opensly::sharedworld::integration::WorldRuntime openWorld(opensly::sharedworld::integration::observe_mode_from_env());
++    slycoop::share::Runtime openShare;
++    slycoop::esc05469::R10Binding<slycoop::motor05469::Runtime> openEscBinding(openMotor);
++    openEscBinding.activate();
++    slycoop::roomui05469::NativeRoomUi openRoomUi(slycoop::roomui05469::EndpointPolicy{true,28});
++    slycoop::roomui05469::RoomController openRoomCtrl;
++    {
++        const auto role=open_sly_combined::env("S2COOP_ROLE");
++        if(role=="host"||role=="guest"){
++            const auto address=open_sly_combined::env("S2COOP_ADDRESS");
++            const auto dest=address.empty()?std::string_view{"127.0.0.1"}:address;
++            const auto p=open_sly_combined::port(open_sly_combined::env("S2COOP_MOTOR_PORT"));
++            const bool lan=open_sly_combined::env("S2COOP_MOTOR_LAN")=="1";
++            const auto requested=role=="host"?slycoop::lobby05469::Role::host:slycoop::lobby05469::Role::guest;
++            if(auto intent=openRoomUi.panel().configured_start(requested,open_sly_combined::env("S2COOP_ROOM"),dest,p,lan)){
++                (void)openRoomCtrl.start(openRoomUi.panel(),openMotor,*intent,slycoop::bus05469::steady_ms());
++            }else std::fprintf(stderr,"[Room UI] configured room request refused\n");
++        }
++    }
++    slycoop::roomui05469::hooks::ScopedBind openRoomUiBind(&openRoomUi);
++    open_sly_presence::Session openPresence(&openMotor);
+@@ -764,0 +796,4 @@
++        openMotor.pump(); // one Bus owner, even when accumulator has zero sim steps
++        openRoomCtrl.tick(openRoomUi.panel(), openMotor, slycoop::bus05469::steady_ms());
++        openPresence.puppetPrune(psw.get());
++        {static const bool off=std::getenv("S2COOP_TEST_PVP_OFF")!=nullptr;slycoop::body::name_tags=!openRoomUi.panel().model().room()||openRoomUi.panel().model().enabled(slycoop::lobby05469::Option::name_tags);slycoop::fight::pvp=!off&&openRoomUi.panel().model().enabled(slycoop::lobby05469::Option::pvp);}
+@@ -788,0 +824,2 @@
++        openMotor.pump(); // heartbeat before menu/debug/cutscene early returns
++        slycoop::esc05469::before_step(psw.get());
+@@ -810,0 +848,2 @@
++            openMotor.mission_before_world();
++        openPresence.puppetRetireWorld(psw.get()); // detach before engine destroys old SW
+@@ -869,0 +909 @@
++        openShare.pad();
+@@ -874,0 +915 @@
++            slycoop::esc05469::pump(slycoop::esc05469::PumpPoint::debug_return);
+@@ -1701,0 +1743,6 @@
++        openMotor.step(psw.get(), g_clock.dt);
++        openMotor.mission_step(psw.get());
++        openShare.step(openMotor,psw.get());
++        (void)openWorld.observe_step(openMotor,psw.get(),slycoop::bus05469::steady_ms());
++        openPresence.puppetPrune(psw.get());
++        slycoop::esc05469::pump(slycoop::esc05469::PumpPoint::after_step);
+@@ -2045,0 +2093 @@
++            openPresence.captureAvatars(psw.get(),scene,apalo);
+@@ -2084,0 +2133 @@
++            openShare.camera(cam);
+@@ -2191 +2240 @@
+-                else RenderScene(scene, cam, opts);
++                else openPresence.renderAvatars(scene,cam,opts,!fVr);
+@@ -2196 +2245 @@
+-                if (!fEyes && !fVr) openPresence.draw(cam, g_gl.renderWidth, g_gl.renderHeight);
++                if (!fEyes && !fVr) { openPresence.draw(cam, g_gl.renderWidth, g_gl.renderHeight); openShare.draw(cam, g_gl.renderWidth, g_gl.renderHeight); }
+@@ -2202,0 +2252 @@
++                openRoomUi.draw(g_gl.renderWidth, g_gl.renderHeight, !fEyes && !fVr);
+@@ -2365,0 +2416 @@
++    openPresence.puppetRetireWorld(psw.get());
+--- a/Sly2-Release/guard.cpp
++++ b/Sly2-Release/guard.cpp
+@@ -41,0 +42 @@
++#include "share-v05469/hooks.hpp"
+@@ -919,0 +921 @@
++    if (OpenShareMirror(pg)) return;
+--- a/Sly2-Release/guardphys.cpp
++++ b/Sly2-Release/guardphys.cpp
+@@ -5,0 +6 @@
++#include "share-v05469/hooks.hpp"
+@@ -120,0 +122 @@
++    OpenShareGuardHit(pg, pctm->ploSender);
+@@ -162,0 +165 @@
++    if (GUARD* pgShared = PguardFromLo(plo)) OpenShareGuardHit(pgShared, ploHolder);   // Murray lifts it: his game runs it
+--- a/Sly2-Release/joy.cpp
++++ b/Sly2-Release/joy.cpp
+@@ -8,0 +9,3 @@
++#include "menu.h"
++#include "transition.h"
++#include "native-room-ui-v05469/room_ui_hooks.hpp"
+@@ -151,0 +155,2 @@
++        const bool fRoomUiPlay = !FDebugMenuOpen() && !FMenuShown() && !g_transition.fWipeReq && g_transition.wipes == WIPES_Idle;
++        slycoop::roomui05469::hooks::filter_pc_input(pwindow, fRoomUiPlay, fScripted, grfPc, xl, yl, xr, yr);
+--- a/Sly2-Release/lightsw.cpp
++++ b/Sly2-Release/lightsw.cpp
+@@ -164,0 +165,19 @@
++// (co-op) a light the players put up
++void OpenShareLight(const void* id, const glm::vec3& at, const glm::vec3& rgb, float reach, bool on)
++{
++    LIGHTPARAMS lp;
++    lp.kind = 1;
++    lp.strength = 255.0f;
++    lp.angle = 240.0f;
++    lp.hsv[0] = lp.hsv[1] = 0.0f, lp.hsv[2] = 255.0f;
++    lp.sNear = reach * 0.15f;
++    lp.sFar = reach;
++    glm::mat4 m(1.0f);
++    m[3] = glm::vec4(at, 1.0f);
++    LIGHTREC rec;
++    LIGHTSEL sel;
++    ComputeLight(lp, m, rec, sel);
++    rec.rgba = glm::vec4(rgb, 1.0f);
++    SetWorldLight(id, rec, sel, on, on);
++}
++
+--- a/Sly2-Release/mapstates.cpp
++++ b/Sly2-Release/mapstates.cpp
+@@ -630,0 +631,3 @@
++        // A chosen starting point is where the run begins. Applying it at every map load would undo finished work.
++        static std::set<std::string> s_setStarted;
++        if (id != "complete" && s_setStarted.count(id)) continue;
+@@ -665,0 +669 @@
++        s_setStarted.insert(id);
+--- a/Sly2-Release/menu.cpp
++++ b/Sly2-Release/menu.cpp
+@@ -11,0 +12 @@
++#include "esc-native-v05469/esc_native_hooks.hpp"
+@@ -214,0 +216 @@
++bool FLocalCoopOrdinaryRootPage() { const PAGE* p=PpageCur(); return s_menu.depth==1 && p && p->vaTab==0x2C00E8 && !p->fReplaced; }
+@@ -257 +259,2 @@
+-    SetClockFactor(&g_clock, 0, 0.0f);
++    const bool fLocalCoopSoft = slycoop::esc05469::on_shown(s_psw,FLocalCoopOrdinaryRootPage());
++    SetClockFactor(&g_clock,0,fLocalCoopSoft ? 1.0f : 0.0f);
+@@ -263,0 +267 @@
++    slycoop::esc05469::on_closed(s_psw);
+@@ -359,0 +364 @@
++    if(s_menu.fShown) slycoop::esc05469::before_hard_ui();
+@@ -385,0 +391 @@
++    slycoop::esc05469::before_hard_ui();
+@@ -1615,0 +1622 @@
++    if(e.pfnSelect!=0x1B0270) slycoop::esc05469::before_hard_ui(); // anything except ordinary Keep Playing
+@@ -1762,0 +1770 @@
++        slycoop::esc05469::before_hard_ui();
+@@ -2025,0 +2034 @@
++    slycoop::esc05469::before_hard_ui();
+@@ -2035,0 +2045 @@
++    slycoop::esc05469::on_new_world(psw);
+@@ -2056,0 +2067 @@
++    slycoop::esc05469::begin_root(psw);
+@@ -2117,0 +2129 @@
++    slycoop::esc05469::inspect_root(psw,FLocalCoopOrdinaryRootPage());
+@@ -2126,0 +2139 @@
++        slycoop::esc05469::before_hard_ui();
+--- a/Sly2-Release/moviegl.cpp
++++ b/Sly2-Release/moviegl.cpp
+@@ -3,0 +4 @@
++#include "esc-native-v05469/esc_native_hooks.hpp"
+@@ -130,0 +132 @@
++    slycoop::esc05469::pump(slycoop::esc05469::PumpPoint::movie);
+--- a/Sly2-Release/pcloader.cpp
++++ b/Sly2-Release/pcloader.cpp
+@@ -412,0 +413 @@
++bool g_fCoopGuests = false;   // (co-op) other characters are allowed without the debug menu
+@@ -414,0 +416 @@
++    fDebugKeys |= g_fCoopGuests;
+--- a/Sly2-Release/pickup.cpp
++++ b/Sly2-Release/pickup.cpp
+@@ -0,0 +1 @@
++#include "open-sly-shared-world/native_api.hpp"
+@@ -3,0 +5,2 @@
++struct LO;
++void OpenSharePickup(const LO* p, int n);   // coop-shared/loot.hpp
+@@ -505,0 +509 @@
++    if (n == 1 && OpenSlySharedWorldClueBlock(plo)) return;
+@@ -976,0 +981 @@
++    OpenSharePickup(plo, n);   // (co-op) gone for everyone
+@@ -1092,0 +1098 @@
++void OpenShareDropped(LO* p, int kind, const glm::vec3& at, const glm::vec3& v, float delay);   // coop-shared/loot.hpp
+@@ -1175,0 +1182 @@
++            OpenShareDropped(plo, cid == 0x5D ? 1 : 0, pos0, vel, static_cast<float>(cPlaced) * 0.1f);   // (co-op)
+@@ -1188,0 +1196,8 @@
++LO* OpenShareThrowDrop(int kind, const glm::vec3& pos, const glm::vec3& vel, float delay)   // (co-op) a friend's drop
++{
++    std::vector<LO*> aplo;
++    if (!CpickupInstances(kind ? 0x5D : 0x5B, 1, &aplo)) return nullptr;
++    LaunchPickup(aplo[0], pos, vel, delay, FLT_MAX, nullptr);
++    return aplo[0];
++}
++
+@@ -1337,0 +1353,36 @@
++}
++
++#include "open-sly-shared-world/native.inc"
++
++// Shared clues: the collected bits of this world, and bits another player collected.
++#include "share-v05469/hooks.hpp"
++bool OpenShareClues(std::uint8_t& count,std::uint32_t& mask)
++{
++    if (!g_psw || g_transition.fPending) return false;
++    const auto all = opensly::sharedworld::clues(g_psw);
++    if (!all || all->empty()) return false;
++    count = static_cast<std::uint8_t>(all->size());
++    mask = 0;
++    for (const auto& c : *all) if (c.taken) mask |= 1u << c.index;
++    return true;
++}
++bool OpenShareApplyClues(std::uint32_t mask)
++{
++    if (!g_psw || !OpenShareProgress() || g_transition.fPending) return false;
++    const auto all = opensly::sharedworld::clues(g_psw);
++    if (!all) return false;
++    bool changed = false;
++    for (const auto& c : *all)
++    {
++        if (c.taken || !(mask & (1u << c.index))) continue;
++        const auto key = opensly::sharedworld::progress_key(c.index);
++        CRef yes;
++        yes.SetBool(true);
++        if (key.empty() || !FSetProgressKey(key, yes)) continue;
++        LO* model = opensly::sharedworld::current_instance(c.proxy);
++        if (c.proxy->fInWorld && !c.proxy->fRemoved) RemoveLo(g_psw, c.proxy);
++        if (model && model->fInWorld && !model->fRemoved) SetPickupState(model, 2);
++        changed = true;
++    }
++    if (changed) ShowClueCounter();
++    return changed;
+--- a/Sly2-Release/po.cpp
++++ b/Sly2-Release/po.cpp
+@@ -5,0 +6 @@
++#include "esc-native-v05469/esc_native_hooks.hpp"
+@@ -397,0 +399 @@
++    slycoop::esc05469::after_local_pad(g_psw);
+--- a/Sly2-Release/pocket.cpp
++++ b/Sly2-Release/pocket.cpp
+@@ -719,0 +720,2 @@
++
++#include "open-sly-shared-world/pocket_native.inc"
+--- a/Sly2-Release/projectile.cpp
++++ b/Sly2-Release/projectile.cpp
+@@ -47,0 +48,2 @@
++void OpenShareBurst(const LO* effect, const glm::vec3& at, float density, float radius);   // (co-op) coop-shared/things.hpp
++
+@@ -197,0 +200,10 @@
++// (co-op) thrown by this player: from their own launcher
++bool FThrownBy(const LO* plo, const LO* who)
++{
++    if (!who) return false;
++    const auto it = MpProj().find(plo);
++    if (it == MpProj().end()) return false;
++    for (const LO* p = it->second.plaunch; p; p = p->paloParent)
++        if (p == who) return true;
++    return false;
++}
+@@ -239,0 +252 @@
++        if (FThrownBy(palo, PloPoCurrent(g_psw))) OpenShareBurst(owner, p.posHit, burst.g8, burst.gC);   // (co-op)
+@@ -593,0 +607,11 @@
++void OpenShareThrownBy(const LO* who, std::vector<LO*>& out)   // (co-op)
++{
++    for (const auto& [p, r] : MpProj())
++        if (p && p->fInWorld && FThrownBy(p, who)) out.push_back(const_cast<LO*>(p));
++}
++// (co-op) who threw it
++LO* PloProjectileLauncher(LO* plo)
++{
++    return plo && FCidDerivedFrom(plo->Cid(), 0x4F) ? Proj(plo).plaunch : nullptr;
++}
++
+--- a/Sly2-Release/render.cpp
++++ b/Sly2-Release/render.cpp
+@@ -48,0 +49,49 @@
++namespace {
++const std::vector<SCENEGLOBSET>* openAvatarEntries=nullptr;
++bool IsOpenAvatarEntry(const SCENEGLOBSET* p) {
++    return openAvatarEntries && std::any_of(openAvatarEntries->begin(),openAvatarEntries->end(),
++                [&](const auto& entry){return &entry==p;});
++}
++}
++struct OpenTexSelMeta { const BMP* pbmp = nullptr; const CLUT* pclut = nullptr; int kind = 0; };
++std::unordered_map<GLuint, OpenTexSelMeta> s_openTexSelMeta;
++const CLUT* s_openAtlasColorClut = nullptr;
++struct OpenOidBind { int slot = -1; int sourceOid = -1; };
++std::unordered_map<int, OpenOidBind> s_openOidBind;
++std::unordered_set<int> s_openHiddenOids;
++struct OpenSlotTints { std::array<uint32_t, 8> p{}; uint64_t hash = 0; bool any = false; };
++std::array<OpenSlotTints, 9> s_openSlots;
++struct OpenSlotTex { GLuint tex = 0; uint64_t hash = 0; };
++std::unordered_map<uint64_t, OpenSlotTex> s_openSlotTex;
++std::unordered_set<uint64_t> s_openDumpedParts;
++const bool s_openDumpSlyParts = std::getenv("S2COOP_DUMP_SLY_PARTS") != nullptr;
++void OpenAvatarSetEntries(const std::vector<SCENEGLOBSET>* p) {openAvatarEntries=p;}
++void CoopPaintClear();
++void CoopPaintBind(int oid, int slot);
++void OpenAvatarClearCustom() {
++    CoopPaintClear();
++    s_openOidBind.clear();
++    s_openHiddenOids.clear();
++    for (auto& s : s_openSlots) s = OpenSlotTints{};
++}
++void OpenAvatarHideOid(int oid) {
++    if (s_openHiddenOids.size() < 256) s_openHiddenOids.insert(oid);
++}
++void OpenAvatarSetSlotTints(int slot, const uint32_t tints[8]) {
++    if (slot < 0 || slot > 8) return;
++    OpenSlotTints st;
++    uint64_t h = 14695981039346656037ull;
++    for (int i = 0; i < 8; ++i) {
++        st.p[i] = tints[i];
++        if ((tints[i] >> 24) & 0xFFu) st.any = true;
++        h ^= uint64_t(tints[i]);
++        h *= 1099511628211ull;
++    }
++    st.hash = h;
++    s_openSlots[slot] = st;
++}
++void OpenAvatarBindOidSlot(int oid, int slot, int sourceOid) {
++    if (slot < 0 || slot > 8 || s_openOidBind.size() >= 256) return;
++    s_openOidBind[oid] = OpenOidBind{slot, sourceOid};
++    CoopPaintBind(oid, slot);
++}
+@@ -259,0 +309,165 @@
++int OpenClassifySlyTex(const std::vector<uint8_t>& rgba, int dx, int dy, const CLUT* pclut) {
++    if (!((dx == 128 && dy == 64) || (dx == 128 && dy == 128) || (dx == 256 && dy == 128))) return 0;
++    const std::string name = SzTextureModName(rgba, dx, dy);
++    if (name == "128x64_5e1e8f85b55b48e4.png" || name == "128x64_500f0a39c192bac4.png") return 1; // Cane
++    if (name == "128x128_e35f9fc987aa48bc.png" || name == "128x128_bf80e1e56119fa75.png") return 2; // Tail
++    if (name == "128x128_ff01edba32066d23.png" || name == "128x128_b757220bd7150aee.png") return 3; // Head / Fur
++    if (name == "256x128_c61d9640d9b9b3b2.png") { if (pclut) s_openAtlasColorClut = pclut; return 4; } // Outfit atlas (color)
++    if (name == "256x128_b3cc4260cbd751ff.png") return 4; // Outfit atlas (greyscale)
++    return 0;
++}
++void OpenApplyPixelTint(uint8_t& r, uint8_t& g, uint8_t& b, uint32_t packed) {
++    const uint32_t s = (packed >> 24) & 0xFFu;
++    if (!s) return;
++    const float tr = float(packed & 0xFFu);
++    const float tg = float((packed >> 8) & 0xFFu);
++    const float tb = float((packed >> 16) & 0xFFu);
++    const float lum = (0.299f * float(r) + 0.587f * float(g) + 0.114f * float(b)) / 255.0f;
++    const float scale = 0.25f + 1.15f * lum;
++    const float nr = std::clamp(tr * scale, 0.0f, 255.0f);
++    const float ng = std::clamp(tg * scale, 0.0f, 255.0f);
++    const float nb = std::clamp(tb * scale, 0.0f, 255.0f);
++    const float f = float(s) / 255.0f;
++    r = uint8_t(std::clamp(float(r) + (nr - float(r)) * f, 0.0f, 255.0f));
++    g = uint8_t(std::clamp(float(g) + (ng - float(g)) * f, 0.0f, 255.0f));
++    b = uint8_t(std::clamp(float(b) + (nb - float(b)) * f, 0.0f, 255.0f));
++}
++GLuint OpenAvatarTintedTex(int slot, GLuint origTex, const OpenSlotTints& st) {
++    if (!origTex || origTex == s_texWhite || !st.any || slot < 0 || slot > 8) return origTex;
++    auto mit = s_openTexSelMeta.find(origTex);
++    if (mit == s_openTexSelMeta.end() || !mit->second.kind || !mit->second.pbmp) return origTex;
++    const uint64_t key = (uint64_t(uint32_t(slot)) << 32) | uint64_t(origTex);
++    auto cit = s_openSlotTex.find(key);
++    if (cit != s_openSlotTex.end() && cit->second.hash == st.hash && cit->second.tex) return cit->second.tex;
++    const GLuint oldTex = (cit != s_openSlotTex.end()) ? cit->second.tex : 0;
++    auto retireOld = [&]() {
++        if (oldTex && oldTex != origTex && oldTex != s_texWhite) {
++            s_atexRetired.push_back(oldTex);
++            s_mptexMinA.erase(oldTex);
++            s_mptexMaxA.erase(oldTex);
++        }
++    };
++    std::vector<uint8_t> rgba; std::string err;
++    if (!FDecodeTexture(mit->second.pbmp, mit->second.pclut, rgba, err)) return origTex;
++    const int dx = mit->second.pbmp->dx, dy = mit->second.pbmp->dy;
++    const int kind = mit->second.kind;
++    std::vector<uint8_t> colorRgba;
++    if (kind == 4 && s_openAtlasColorClut && mit->second.pclut != s_openAtlasColorClut) {
++        std::string cerr;
++        if (!FDecodeTexture(mit->second.pbmp, s_openAtlasColorClut, colorRgba, cerr)) colorRgba.clear();
++    }
++    const bool hasColorRef = colorRgba.size() == rgba.size();
++    bool changed = false;
++    for (int yb = 0; yb < dy; ++yb) {
++        const int y_png = dy - 1 - yb;
++        for (int x = 0; x < dx; ++x) {
++            const size_t i = (size_t(yb) * size_t(dx) + size_t(x)) * 4;
++            if (i + 3 >= rgba.size()) break;
++            uint8_t& r = rgba[i];
++            uint8_t& g = rgba[i + 1];
++            uint8_t& b = rgba[i + 2];
++            uint32_t packed = 0;
++            if (kind == 1) {
++                packed = st.p[3]; // Cane (Part::jacket)
++            } else if (kind == 2) {
++                packed = st.p[1]; // Tail (Part::pants)
++            } else if (kind == 3) {
++                if (x >= 56 && x <= 80 && y_png >= 98) continue; // tongue
++                if (r < 16 && g < 16 && b < 16) continue;        // black mask/mouth lines
++                if (x >= 92 && y_png < 60 && ((st.p[5] >> 24) & 0xFFu)) packed = st.p[5]; // Ears -> Hat/Ears
++                else packed = st.p[6]; // Skin/Fur
++            } else if (kind == 4) {
++                if (x >= 170 && y_png >= 62 && y_png < 96) {
++                    packed = st.p[5]; // Hat
++                } else if ((x >= 170 && y_png >= 22 && y_png < 62) || (x >= 180 && y_png >= 104)) {
++                    packed = st.p[4]; // Gloves
++                } else if ((x >= 34 && x < 88 && y_png >= 46 && y_png < 102) || (x < 70 && y_png >= 98)) {
++                    packed = st.p[2]; // Boots
++                } else if ((x < 54 && y_png >= 50 && y_png < 98) ||
++                           (x >= 84 && x < 170 && y_png >= 50 && y_png < 68) ||
++                           (x >= 180 && y_png >= 92 && y_png < 106)) {
++                    packed = st.p[7]; // Belt / Pouch / Buckle
++                } else if (y_png >= 68 && x >= 60 && x < 186) {
++                    const uint8_t cr = hasColorRef ? colorRgba[i] : r;
++                    const uint8_t cg = hasColorRef ? colorRgba[i + 1] : g;
++                    const uint8_t cb = hasColorRef ? colorRgba[i + 2] : b;
++                    if (int(cr) > int(cg) + 22 && int(cr) > int(cb) + 22) packed = st.p[7]; // Red thigh straps
++                    else packed = st.p[6]; // Leg fur
++                } else if (y_png < 54 && !(x < 84 && y_png >= 28)) {
++                    packed = st.p[0]; // Shirt
++                }
++            }
++            if ((packed >> 24) & 0xFFu) {
++                OpenApplyPixelTint(r, g, b, packed);
++                changed = true;
++            }
++        }
++    }
++    if (!changed) {
++        retireOld();
++        s_openSlotTex[key] = OpenSlotTex{origTex, st.hash};
++        return origTex;
++    }
++    if (!s_atexFreed.empty()) {
++        ForgetTexHandles(s_atexFreed);
++        if (const cane::draw::Packets* pk = PpacketsTex()) pk->deleteTextures(uint32_t(s_atexFreed.size()), s_atexFreed.data());
++        else glDeleteTextures(GLsizei(s_atexFreed.size()), s_atexFreed.data());
++        s_atexFreed.clear();
++    }
++    GLuint nt = 0;
++    if (const cane::draw::Packets* pk = PpacketsTex()) {
++        cane::draw::TextureDesc d;
++        d.width = uint32_t(dx), d.height = uint32_t(dy), d.storage = 0, d.pixels = rgba.data();
++        nt = pk->createTexture(d);
++    } else {
++        glGenTextures(1, &nt);
++        glBindTexture(GL_TEXTURE_2D, nt);
++        glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
++        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, dx, dy, 0, GL_RGBA, GL_UNSIGNED_BYTE, rgba.data());
++    }
++    if (!nt) return origTex;
++    retireOld();
++    const auto itMin = s_mptexMinA.find(origTex);
++    const auto itMax = s_mptexMaxA.find(origTex);
++    NoteTexMinAlpha(nt, itMin != s_mptexMinA.end() ? itMin->second : 0, itMax != s_mptexMaxA.end() ? int(itMax->second) : -1);
++    s_openSlotTex[key] = OpenSlotTex{nt, st.hash};
++    return nt;
++}
++void OpenAvatarDumpPart(const SCENEGLOBSET* psgs, int iglob, size_t isub, int shdId, GLuint tex, const glm::vec3& posCenter, uint32_t idxCount) {
++    if (!s_openDumpSlyParts || !psgs) return;
++    auto bit = s_openOidBind.find(psgs->oid);
++    if (bit == s_openOidBind.end() || bit->second.sourceOid < 0) return;
++    const uint64_t key = (uint64_t(uint32_t(bit->second.sourceOid)) << 40) ^ (uint64_t(uint32_t(iglob)) << 28) ^
++                         (uint64_t(isub) << 16) ^ uint64_t(uint32_t(tex));
++    if (!s_openDumpedParts.insert(key).second) return;
++    auto mit = s_openTexSelMeta.find(tex);
++    if (mit == s_openTexSelMeta.end() || !mit->second.pbmp) {
++        std::fprintf(stderr, "[SLY-PART] src=%d oid=%d iglob=%d isub=%zu shd=%d tex=%u idx=%u pos=(%.1f,%.1f,%.1f) nometa\n",
++                     bit->second.sourceOid, psgs->oid, iglob, isub, shdId, unsigned(tex), idxCount, posCenter.x, posCenter.y, posCenter.z);
++        return;
++    }
++    std::vector<uint8_t> rgba; std::string err;
++    if (!FDecodeTexture(mit->second.pbmp, mit->second.pclut, rgba, err)) {
++        std::fprintf(stderr, "[SLY-PART] src=%d oid=%d iglob=%d isub=%zu shd=%d tex=%u idx=%u decode-fail=%s\n",
++                     bit->second.sourceOid, psgs->oid, iglob, isub, shdId, unsigned(tex), idxCount, err.c_str());
++        return;
++    }
++    const int dx = mit->second.pbmp->dx, dy = mit->second.pbmp->dy;
++    const std::string name = SzTextureModName(rgba, dx, dy);
++    uint64_t sr = 0, sg = 0, sb = 0, cnt = 0;
++    for (size_t i = 0; i + 3 < rgba.size(); i += 4) {
++        if (rgba[i + 3] > 8) { sr += rgba[i]; sg += rgba[i + 1]; sb += rgba[i + 2]; ++cnt; }
++    }
++    const double ar = cnt ? double(sr) / double(cnt) : 0.0;
++    const double ag = cnt ? double(sg) / double(cnt) : 0.0;
++    const double ab = cnt ? double(sb) / double(cnt) : 0.0;
++    std::fprintf(stderr, "[SLY-PART] src=%d oid=%d iglob=%d isub=%zu shd=%d bmp=%d clut=%d kind=%d %dx%d %s idx=%u avg=(%.0f,%.0f,%.0f) pos=(%.1f,%.1f,%.1f)\n",
++                 bit->second.sourceOid, psgs->oid, iglob, isub, shdId,
++                 mit->second.pbmp->id, mit->second.pclut ? mit->second.pclut->id : -1,
++                 mit->second.kind, dx, dy, name.c_str(), idxCount, ar, ag, ab, posCenter.x, posCenter.y, posCenter.z);
++    std::fflush(stderr);
++}
++}  // namespace
++#include "coop-shared/paint_gl.inc"   // (co-op) the players' own colours
++namespace
++{
+@@ -326,0 +541,2 @@
++    if (tex != s_texWhite) CoopNoteTex(tex, sel.pbmp, sel.pclut);
++    if (tex && tex != s_texWhite) s_openTexSelMeta[tex] = OpenTexSelMeta{sel.pbmp, sel.pclut, fDecoded ? OpenClassifySlyTex(rgba, sel.pbmp->dx, sel.pbmp->dy, sel.pclut) : 0};
+@@ -3455,0 +3672,6 @@
++// Read-only stock texture classification for local surface proof.
++// No CLUT registration, tint/cache writes or native OID are accepted here.
++int OpenAvatarClassifyLocalSurface(const std::vector<uint8_t>& rgba, int dx, int dy) {
++    return OpenClassifySlyTex(rgba, dx, dy, nullptr);
++}
++
+@@ -3555,0 +3778,8 @@
++// (co-op) a mesh this game has not shown yet, for what a friend throws
++void OpenShareUpload(GLOBSET& gs)
++{
++    bool fAny = false;
++    for (GLOB& glob : gs.aglob)
++        if (!glob.pgl) { BuildGlobGpu(glob); fAny |= glob.pgl != nullptr; }
++    if (fAny) FlushArena();
++}
+@@ -3581,0 +3812,12 @@
++    CoopPaintWorld();
++    for (const auto& [k, v] : s_openSlotTex) {
++        if (!v.tex || v.tex == s_texWhite) continue;
++        if (s_openTexSelMeta.find(v.tex) != s_openTexSelMeta.end()) continue;
++        s_atexFreed.push_back(v.tex);
++        s_mptexMinA.erase(v.tex);
++        s_mptexMaxA.erase(v.tex);
++    }
++    s_openSlotTex.clear();
++    s_openTexSelMeta.clear();
++    s_openAtlasColorClut = nullptr;
++    s_openDumpedParts.clear();
+@@ -4668,0 +4911,16 @@
++        if (openAvatarEntries) for (const auto& entry : *openAvatarEntries) {
++            if (!entry.pglobset || !entry.fTransform) continue;
++            const auto& groups=entry.pglobset->aglob;
++            for (std::size_t i=0;i<groups.size() && i<entry.amatGlob.size() && i<entry.afVisible.size();++i) {
++                if (!entry.afVisible[i] || !groups[i].fDraw) continue;
++                // Only complete rigid or skinned groups; a missing palette must never render a deformed mesh.
++                const bool skinned=!groups[i].abone.empty() ||
++                    (groups[i].iglobTemplate>=0 && std::size_t(groups[i].iglobTemplate)<groups.size() &&
++                     !groups[std::size_t(groups[i].iglobTemplate)].abone.empty());
++                if (skinned && (i>=entry.aamatBone.size() || entry.aamatBone[i].empty())) continue;
++                EXTRADRAW e;
++                e.psgs=&entry; e.iglob=i; e.mat=entry.amatGlob[i]; e.alpha=1.0f;
++                e.fBounds=entry.fBounds; e.posBounds=entry.posBounds; e.sBoundsRadius=entry.sBoundsRadius; e.sMRD=entry.sMRD;
++                s_aextra.push_back(e);
++            }
++        }
+@@ -4672,0 +4931 @@
++    unsigned openDraws=0,openSkins=0;
+@@ -4674,0 +4934 @@
++        const bool openAvatar=IsOpenAvatarEntry(x.psgs);
+@@ -4711,0 +4972,8 @@
++        if (openAvatar) {
++            rec.psgs = x.psgs; rec.iglob = x.iglob;   // (whose colours)
++            if (x.iglob < x.psgs->aamatBone.size() && !x.psgs->aamatBone[x.iglob].empty()) {
++                rec.pamatBone=&x.psgs->aamatBone[x.iglob];
++                ++openSkins;
++            }
++            ++openDraws;
++        }
+@@ -4717,0 +4986,5 @@
++    if (openDraws) {
++        static unsigned samples=0;
++        if (++samples==1 || samples%120==0) std::fprintf(stderr,
++            "[Avatar renderer] accepted groups=%u skinned=%u\n",openDraws,openSkins);
++    }
+@@ -5326,0 +5600,17 @@
++                    if (s_openDumpSlyParts) OpenAvatarDumpPart(rec.psgs, int(rec.iglob), isub, sub.pshd->id, s_astate[base.istate].tex, geom.posCenter, base.count);
++                    if (rec.psgs && !s_openHiddenOids.empty() && s_openHiddenOids.count(rec.psgs->oid)) continue;
++                    if (rec.psgs && !s_openOidBind.empty()) {
++                        if (const auto bit = s_openOidBind.find(rec.psgs->oid); bit != s_openOidBind.end() && s_openSlots[bit->second.slot].any) {
++                            const GLuint origTex = s_astate[base.istate].tex;
++                            const GLuint nt = OpenAvatarTintedTex(bit->second.slot, origTex, s_openSlots[bit->second.slot]);
++                            if (nt && nt != origTex) { DSTATE stT = s_astate[base.istate]; stT.tex = nt; base.istate = IstateOf(stT); }
++                        }
++                    }
++                    if (rec.psgs && !s_coopOid.empty())   // (co-op) a player's colours
++                        if (const auto itP = s_coopOid.find(rec.psgs->oid); itP != s_coopOid.end() && s_coopStyle[size_t(itP->second)].fAny)
++                            if (const GLuint t0 = s_astate[base.istate].tex, t1 = CoopPaintedTex(itP->second, t0); t1 != t0)
++                            {
++                                DSTATE stP = s_astate[base.istate];
++                                stP.tex = t1;
++                                base.istate = IstateOf(stP);
++                            }
+@@ -6488,0 +6779 @@
++                    if (cmd.prec->psgs && !s_openHiddenOids.empty() && s_openHiddenOids.count(cmd.prec->psgs->oid)) break;
+@@ -6517,0 +6809 @@
++            if (cmd.prec->psgs && !s_openHiddenOids.empty() && s_openHiddenOids.count(cmd.prec->psgs->oid)) break;
+--- a/Sly2-Release/so.cpp
++++ b/Sly2-Release/so.cpp
+@@ -1227,0 +1228 @@
++bool OpenShareBodyHit(LO* plo, CTMSG* pctm);   // coop-shared/fight.hpp
+@@ -1245,0 +1247 @@
++        if (!OpenShareBodyHit(pso, pctm)) return nullptr;   // (co-op) a friend's body: only a player's own hit counts
+--- a/Sly2-Release/task.cpp
++++ b/Sly2-Release/task.cpp
+@@ -5,0 +6 @@
++#include "mission-r12-v05469/native_jobs.hpp"
+@@ -662,0 +664 @@
++    slycoop::jobs12::events.job_event(s_psw,p,slycoop::jobs12::NativeEvents::Event::started);
+@@ -753,0 +756 @@
++    slycoop::jobs12::events.job_event(s_psw,p,slycoop::jobs12::NativeEvents::Event::ended);
+@@ -765,0 +769 @@
++    slycoop::jobs12::events.job_event(s_psw,p,slycoop::jobs12::NativeEvents::Event::completed);

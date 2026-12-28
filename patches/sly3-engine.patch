@@ -1,0 +1,385 @@
+diff --git a/Sly3-Release/CMakeLists.txt b/Sly3-Release/CMakeLists.txt
+index 6019597..67d55df 100644
+--- a/Sly3-Release/CMakeLists.txt
++++ b/Sly3-Release/CMakeLists.txt
+@@ -13 +13,4 @@ set(slyforge_editor_entry "${CMAKE_CURRENT_SOURCE_DIR}/slyforge_editor_module.cp
+-list(REMOVE_ITEM sly3n_sources "${slyforge_editor_entry}" "${CMAKE_CURRENT_SOURCE_DIR}/modlua_sandbox.cpp")   # (cmake/sly3-lua.cmake)
++list(REMOVE_ITEM sly3n_sources "${slyforge_editor_entry}" "${CMAKE_CURRENT_SOURCE_DIR}/modlua_sandbox.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/modlua.cpp")
++list(APPEND sly3n_sources "${CMAKE_CURRENT_SOURCE_DIR}/coop/no_script_mods.cpp"
++     "${CMAKE_CURRENT_SOURCE_DIR}/coop/session-bus-v05469/net_transport.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/coop/session-runtime-v05469/pose_codec.cpp"
++     "${CMAKE_CURRENT_SOURCE_DIR}/coop/session-runtime-v05469/coop_state.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/coop/native-room-ui-v05469/native.cpp")   # (cmake/sly3-lua.cmake)
+@@ -50,0 +54,6 @@ target_include_directories(Sly3-Release PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}" "$
++set(coop_dirs "")
++foreach(d . shared-include session-bus-v05469 session-runtime-v05469 esc-native-v05469 native-room-ui-v05469 shared-world-v05469 native-puppet-v05469 avatar-v05469)
++  list(APPEND coop_dirs "${CMAKE_CURRENT_SOURCE_DIR}/coop/${d}")
++endforeach()
++set_property(SOURCE game.cpp menu.cpp po.cpp moviegl.cpp joy.cpp coop/session-bus-v05469/net_transport.cpp coop/session-runtime-v05469/pose_codec.cpp
++  coop/session-runtime-v05469/coop_state.cpp coop/native-room-ui-v05469/native.cpp APPEND PROPERTY INCLUDE_DIRECTORIES "${coop_dirs}")
+diff --git a/Sly3-Release/breakable.cpp b/Sly3-Release/breakable.cpp
+index ccc8ed0..20dd3ca 100644
+--- a/Sly3-Release/breakable.cpp
++++ b/Sly3-Release/breakable.cpp
+@@ -45,0 +46 @@
++#include <glm/glm.hpp>
+@@ -50,0 +52,2 @@ void RequestLoTaskState(LO* plo, int n, LO* ploContext);  // task.cpp (0x164640)
++void OpenShareBroke(const LO* p, int now, bool again);  // (co-op) coop-shared/things.hpp
++
+@@ -296,0 +300 @@ void RunHit(LO* plo)
++    const int curBefore = b.icur;
+@@ -306,0 +311 @@ void RunHit(LO* plo)
++    if (b.icur != curBefore || ev.n <= 0) OpenShareBroke(plo, b.icur, b.icur == curBefore);   // (co-op)
+@@ -579,0 +585,24 @@ NATIVEFN(0x1BB250, UpdateBreakableContacts);
++// (co-op) A friend broke it: the same steps here, with no coins and nobody to blame.
++bool OpenShareBreak(int oid, const glm::vec3& at, int now, bool again)
++{
++    LO* best = nullptr;
++    float d = 150.0f;
++    if (g_psw)
++        for (const auto& p : g_psw->aploAll)
++            if (p && p->oid == oid && FBreakable(p.get()))
++                if (const float s = glm::length(PosLoWorld(p.get()) - at); s < d) { d = s; best = p.get(); }
++    if (!best) return false;
++    BRK& b = Brk(best);
++    if (b.icur < 0) return false;
++    const auto hit = [&] { b.ploHit = nullptr; b.grfHit = 0; if (FValidEvent(b)) b.n158 = std::max(0, b.aev[static_cast<size_t>(b.icur)].n - 1); RunHit(best); };
++    if (again) { if (b.icur == now && FValidEvent(b) && b.aev[static_cast<size_t>(b.icur)].n <= 0) { hit(); return true; } return false; }
++    bool any = false;
++    for (int n = 0; n < 16 && b.icur < now && FValidEvent(b); ++n)
++    {
++        const int was = b.icur;
++        hit();
++        any = true;
++        if (b.icur == was) break;
++    }
++    return any;
++}
+diff --git a/Sly3-Release/damage.cpp b/Sly3-Release/damage.cpp
+index 23cb011..bf79713 100644
+--- a/Sly3-Release/damage.cpp
++++ b/Sly3-Release/damage.cpp
+@@ -3,0 +4 @@
++#include "coop/share-v05469/hooks.hpp"
+@@ -1232,0 +1234 @@ void ActorDeathSlot103(ACTOR* pa, bool fEvent)
++    if (OpenShareFallen(pa)) { SetAloEyesClosed(pa->palo, 1.0f); return; }   // (co-op: a friend may still help)
+@@ -1262,0 +1265,38 @@ void EndDamageReaction(ACTOR* pa)
++// (co-op: reviving a friend, coop-shared/rescue.hpp)
++void OpenRescueGetUp(ACTOR* pa)
++{
++    DAMAGE& d = Dmg(pa);
++    if (d.pcount) *d.pcount = std::max(d.cCapacity / 2, 1);
++    d.nFlash = 1;
++    d.tFlash = g_clock.t;
++    d.pfnNext = nullptr;
++    d.fDeathSent = false;
++    SetAloEyesClosed(pa->palo, 0.0f);
++    if (pa->nSubDF4 != -1) SetDamageState(pa, 0);
++}
++void OpenRescueRestart(ACTOR* pa)
++{
++    Dmg(pa).fDeathSent = false;   // (Sly 3 sends it once per death; it was held back)
++    BroadcastTaskEvent(g_psw, 0x10, pa->palo);
++}
++bool OpenRescueLost(ACTOR* pa) { return pa->nSubDF4 == 10 || pa->nSubDF4 == 11; }
++void OpenRescueAshore(ACTOR* pa)
++{
++    const SAFEGROUND::ENTRY e = EntryBestSafe(pa);
++    const glm::vec3 r = PosSafeEntry(pa, e);
++    const int c = pa->safe.c;
++    SetStepPos(pa, r - glm::vec3(pa->vecBase));
++    pa->safe.c = c;
++    SetAloVelocityTo(pa->palo, glm::vec3(0.0f));
++    if (g_psw && pa->palo == PloPoCurrent(g_psw)) CutCm(&g_cm);
++    SetDamageState(pa, 9);
++}
++void OpenRescueTestFall(ACTOR* pa)
++{
++    CTMSG m;
++    const char* kind = std::getenv("S2COOP_TESTFALL_KIND");
++    m.grfFilter = kind ? uint32_t(std::strtoul(kind, nullptr, 0)) : 0x200u;
++    m.nState = -Dmg(pa).cCapacity;
++    FAcceptDamage(pa, &m);
++}
++
+diff --git a/Sly3-Release/game.cpp b/Sly3-Release/game.cpp
+index 36552f6..d357745 100644
+--- a/Sly3-Release/game.cpp
++++ b/Sly3-Release/game.cpp
+@@ -940,0 +941,2 @@ static int VrGameView(SW* psw)
++#include "coop/room3.hpp"
++
+@@ -942,0 +945,2 @@ int RunGame(const GAMEOPTS& go)
++    if (!open_sly_combined::allow()) return 2;
++    coop3::Room coopRoom(go.fModFreeRoam);
+@@ -1262,0 +1267 @@ int RunGame(const GAMEOPTS& go)
++        coopRoom.frame(psw.get());
+@@ -1283,0 +1289 @@ int RunGame(const GAMEOPTS& go)
++        coopRoom.before_step(psw.get());
+@@ -1313,0 +1320 @@ int RunGame(const GAMEOPTS& go)
++            coopRoom.before_world(psw.get());
+@@ -1388,0 +1396 @@ int RunGame(const GAMEOPTS& go)
++        coopRoom.pad();
+@@ -1396,0 +1405 @@ int RunGame(const GAMEOPTS& go)
++            coopRoom.paused();
+@@ -2316,0 +2326 @@ int RunGame(const GAMEOPTS& go)
++        coopRoom.after_step(psw.get());
+@@ -2693,0 +2704 @@ int RunGame(const GAMEOPTS& go)
++            coopRoom.bodies(psw.get(), scene, apalo);
+@@ -2775,0 +2787 @@ int RunGame(const GAMEOPTS& go)
++            coopRoom.camera(cam);
+@@ -3029 +3041 @@ int RunGame(const GAMEOPTS& go)
+-                    RenderScene(scene, cam, opts);
++                    coopRoom.scene(scene, cam, opts);
+@@ -3047,0 +3060 @@ int RunGame(const GAMEOPTS& go)
++                if (!fEyes && !fSplit) coopRoom.labels(cam, g_gl.renderWidth, g_gl.renderHeight);
+@@ -3053,0 +3067 @@ int RunGame(const GAMEOPTS& go)
++                coopRoom.window(g_gl.renderWidth, g_gl.renderHeight, !fEyes && !fSplit);
+@@ -3192,0 +3207 @@ int RunGame(const GAMEOPTS& go)
++    coopRoom.before_world(psw.get());
+diff --git a/Sly3-Release/guard.cpp b/Sly3-Release/guard.cpp
+index 30cb8d7..dceabb4 100644
+--- a/Sly3-Release/guard.cpp
++++ b/Sly3-Release/guard.cpp
+@@ -50,0 +51 @@
++#include "coop/share-v05469/hooks.hpp"
+@@ -1101,0 +1103 @@ void UpdateGuard(GUARD* pg)
++    if (OpenShareMirror(pg)) return;   // (co-op) another game runs it
+diff --git a/Sly3-Release/guardphys.cpp b/Sly3-Release/guardphys.cpp
+index 26b52ae..6d00fd0 100644
+--- a/Sly3-Release/guardphys.cpp
++++ b/Sly3-Release/guardphys.cpp
+@@ -7,0 +8 @@
++#include "coop/share-v05469/hooks.hpp"
+@@ -177,0 +179 @@ bool FAcceptContactGuard(ALO* palo, CTMSG* pctm)
++    if (pctm->grfAccepted & 0x3E) OpenShareGuardHit(pg, pctm->ploSender);   // (co-op) the hitter's game takes it over
+@@ -374,0 +377 @@ void ReactGuardHeld(LO* plo, LO* ploHolder)
++    if (GUARD* pgShared = PguardFromLo(plo)) OpenShareGuardHit(pgShared, ploHolder);   // (co-op) lifted: the holder's game runs it
+diff --git a/Sly3-Release/hud.cpp b/Sly3-Release/hud.cpp
+index 31bc6a3..b67b4ce 100644
+--- a/Sly3-Release/hud.cpp
++++ b/Sly3-Release/hud.cpp
+@@ -136,0 +137 @@ GLuint s_vao = 0, s_vbo = 0;
++bool g_fCoopLaterOnTop = false;   // (coop/room3.hpp: its shapes are layered as in Sly 2, the later ones on top)
+@@ -1234 +1235 @@ void CHud::Flush(int width, int height)
+-    glDepthFunc(s_fGequal ? GL_GEQUAL : GL_GREATER);
++    glDepthFunc(s_fGequal || g_fCoopLaterOnTop ? GL_GEQUAL : GL_GREATER);
+diff --git a/Sly3-Release/joy.cpp b/Sly3-Release/joy.cpp
+index d8b1256..f625948 100644
+--- a/Sly3-Release/joy.cpp
++++ b/Sly3-Release/joy.cpp
+@@ -10,0 +11,3 @@
++#include "menu.h"
++#include "transition.h"
++#include "coop/native-room-ui-v05469/room_ui_hooks.hpp"
+@@ -190,0 +194 @@ void UpdateJoy(JOY* pjoy, GLFWwindow* pwindow, int frame, const std::vector<JOYP
++        slycoop::roomui05469::hooks::filter_pc_input(pwindow, !FDebugMenuOpen() && !FMenuShown() && !g_transition.fWipeReq && g_transition.wipes == WIPES_Idle, fScripted, grfPc, xl, yl, xr, yr);
+diff --git a/Sly3-Release/lightsw.cpp b/Sly3-Release/lightsw.cpp
+index 867d476..f3e3def 100644
+--- a/Sly3-Release/lightsw.cpp
++++ b/Sly3-Release/lightsw.cpp
+@@ -173,0 +174,19 @@ bool FLightOfLo(const LO* plo, LIGHTREC& rec, LIGHTSEL& sel)
++// (co-op) a light the players put up
++void OpenShareLight(const void* id, const glm::vec3& at, const glm::vec3& rgb, float reach, bool on)
++{
++    LIGHTPARAMS lp;
++    lp.kind = 1;
++    lp.strength = 255.0f;
++    lp.angle = 240.0f;
++    lp.hsv[0] = lp.hsv[1] = 0.0f, lp.hsv[2] = 255.0f;
++    lp.sNear = reach * 0.15f;
++    lp.sFar = reach;
++    glm::mat4 m(1.0f);
++    m[3] = glm::vec4(at, 1.0f);
++    LIGHTREC rec;
++    LIGHTSEL sel;
++    ComputeLight(lp, m, rec, sel);
++    rec.rgba = glm::vec4(rgb, 1.0f);
++    SetWorldLight(id, rec, sel, on, on);
++}
++
+diff --git a/Sly3-Release/menu.cpp b/Sly3-Release/menu.cpp
+index c3aa078..5de09a6 100644
+--- a/Sly3-Release/menu.cpp
++++ b/Sly3-Release/menu.cpp
+@@ -14,0 +15 @@
++#include "coop/esc-native-v05469/esc_native_hooks.hpp"
+@@ -243,0 +245,2 @@ PAGE* PpageCur() { return s_menu.depth > 0 ? &s_menu.apage[size_t(s_menu.depth)]
++// (co-op) the pause menu's first page: in a room the game goes on under it
++bool FCoopRootPage() { const PAGE* p = PpageCur(); return s_menu.depth == 1 && p && p->vaTab == m3::VA_PAUSE && !p->fReplaced; }
+@@ -273 +276 @@ void SetMenuState(int st);
+-void ShowMenuWidget()
++void ShowMenuWidget(bool fPause = true)
+@@ -277 +280 @@ void ShowMenuWidget()
+-    SetClockFactor(&g_clock, 0, 0.0f);   // (not in the two-player world)
++    if (fPause) SetClockFactor(&g_clock, 0, 0.0f);   // (not in the two-player world)
+@@ -284,0 +288 @@ void HideMenuWidget()
++    slycoop::esc05469::on_closed(s_psw);
+@@ -411,0 +416 @@ void PushPage(std::vector<MENUENT> aent, uint32_t vaTab, LO* plo, uint32_t vaAni
++    if (s_menu.fShown && s_menu.depth > 0) slycoop::esc05469::before_hard_ui();
+@@ -432,0 +438 @@ void ReplacePage(std::vector<MENUENT> aent, uint32_t vaTab)
++    slycoop::esc05469::before_hard_ui();
+@@ -1385,0 +1392 @@ void SelectEntry(MENUENT& e)
++    if (e.pfnSelect != m3::FN_KEEP_PLAYING) slycoop::esc05469::before_hard_ui();
+@@ -1654 +1661 @@ void UpdateMenuCard3(int msg, float dtShown)
+-void ShowCardMessage(int idMsg, int nAfter) { ShowCard(idMsg, nAfter); }
++void ShowCardMessage(int idMsg, int nAfter) { slycoop::esc05469::before_hard_ui(); ShowCard(idMsg, nAfter); }
+@@ -1658,0 +1666 @@ void InitMenu(SW* psw)
++    slycoop::esc05469::on_new_world(psw);
+@@ -1681 +1689,2 @@ bool FOpenPauseMenu(SW* psw)
+-    ShowMenuWidget();
++    slycoop::esc05469::begin_root(psw);
++    ShowMenuWidget(false);
+@@ -1682,0 +1692 @@ bool FOpenPauseMenu(SW* psw)
++    if (!slycoop::esc05469::on_shown(psw, FCoopRootPage())) SetClockFactor(&g_clock, 0, 0.0f);
+@@ -1738,0 +1749 @@ void UpdateMenu(SW* psw)
++    slycoop::esc05469::inspect_root(psw, FCoopRootPage());
+diff --git a/Sly3-Release/moviegl.cpp b/Sly3-Release/moviegl.cpp
+index c88f1e4..43dde2f 100644
+--- a/Sly3-Release/moviegl.cpp
++++ b/Sly3-Release/moviegl.cpp
+@@ -3,0 +4 @@
++#include "coop/esc-native-v05469/esc_native_hooks.hpp"
+@@ -130,0 +132 @@ bool PresentMovieGl(const uint8_t* prgba, int cx, int cy, void* pv)
++    slycoop::esc05469::pump(slycoop::esc05469::PumpPoint::movie);
+diff --git a/Sly3-Release/pcloader.cpp b/Sly3-Release/pcloader.cpp
+index 21c842c..fdcd62c 100644
+--- a/Sly3-Release/pcloader.cpp
++++ b/Sly3-Release/pcloader.cpp
+@@ -476,0 +477 @@ void OnPcWorldStarted(SW* psw)
++bool g_fCoopGuests = false;   // (co-op) other characters are allowed without the debug menu
+@@ -478,0 +480 @@ void OnPcWorldStep(SW* psw, bool fDebugKeys)
++    fDebugKeys |= g_fCoopGuests;
+diff --git a/Sly3-Release/pickup.cpp b/Sly3-Release/pickup.cpp
+index d85fa09..8397fd9 100644
+--- a/Sly3-Release/pickup.cpp
++++ b/Sly3-Release/pickup.cpp
+@@ -3,0 +4,2 @@
++struct LO;
++void OpenSharePickup(const LO* p, int n);   // coop-shared/loot.hpp
+@@ -1138,0 +1141 @@ void SetPickupState(LO* plo, int n)
++    OpenSharePickup(plo, n);   // (co-op) gone for everyone
+@@ -1255,0 +1259 @@ bool FFindPickupFloor(const glm::vec3& pos, std::vector<SOE*>* papsoe, float gDo
++void OpenShareDropped(LO* p, int kind, const glm::vec3& at, const glm::vec3& v, float delay);   // coop-shared/loot.hpp
+@@ -1347,0 +1352 @@ void SpawnPickups(int cid, const glm::vec3& pos, LO* psrc, int n)
++            OpenShareDropped(plo, cid == S3CID(0x5D) ? 1 : 0, pos0, vel, static_cast<float>(cPlaced) * 0.1f);   // (co-op)
+@@ -1360,0 +1366,8 @@ void SpawnPickups(int cid, const glm::vec3& pos, LO* psrc, int n)
++LO* OpenShareThrowDrop(int kind, const glm::vec3& pos, const glm::vec3& vel, float delay)   // (co-op) a friend's drop
++{
++    std::vector<LO*> aplo;
++    if (!CpickupInstances(kind ? S3CID(0x5D) : S3CID(0x5B), 1, &aplo)) return nullptr;
++    LaunchPickup(aplo[0], pos, vel, delay, FLT_MAX, nullptr);
++    return aplo[0];
++}
++
+diff --git a/Sly3-Release/po.cpp b/Sly3-Release/po.cpp
+index d536622..14f03c6 100644
+--- a/Sly3-Release/po.cpp
++++ b/Sly3-Release/po.cpp
+@@ -8,0 +9 @@
++#include "coop/esc-native-v05469/esc_native_hooks.hpp"
+@@ -456,0 +458 @@ void UpdateAllPadctls()
++    slycoop::esc05469::after_local_pad(g_psw);
+diff --git a/Sly3-Release/projectile.cpp b/Sly3-Release/projectile.cpp
+index 35b9256..6704f7e 100644
+--- a/Sly3-Release/projectile.cpp
++++ b/Sly3-Release/projectile.cpp
+@@ -51,0 +52,2 @@ void EvalHermiteVector(const glm::vec4& p0, const glm::vec4& v0, const glm::vec4
++void OpenShareBurst(const LO* effect, const glm::vec3& at, float density, float radius);   // (co-op) coop-shared/things.hpp
++
+@@ -244,0 +247,10 @@ std::vector<LO*> AploVictims(ALO* palo, const glm::vec3& pos)
++// (co-op) thrown by this player: from their own launcher
++bool FThrownBy(const LO* plo, const LO* who)
++{
++    if (!who) return false;
++    const auto it = MpProj().find(plo);
++    if (it == MpProj().end()) return false;
++    for (const LO* p = it->second.plaunch; p; p = p->paloParent)
++        if (p == who) return true;
++    return false;
++}
+@@ -297,0 +310 @@ void EndProjectile(ALO* palo)
++        if (FThrownBy(palo, PloPoCurrent(g_psw))) OpenShareBurst(owner, p.posHit, burst.g8, burst.gC);   // (co-op)
+@@ -697,0 +711,5 @@ NATIVEFN(0x1B2468, UpdateHomingMissileAccel);
++void OpenShareThrownBy(const LO* who, std::vector<LO*>& out)   // (co-op)
++{
++    for (const auto& [p, r] : MpProj())
++        if (p && p->fInWorld && FThrownBy(p, who)) out.push_back(const_cast<LO*>(p));
++}
+diff --git a/Sly3-Release/render.cpp b/Sly3-Release/render.cpp
+index 08a3322..fde025d 100644
+--- a/Sly3-Release/render.cpp
++++ b/Sly3-Release/render.cpp
+@@ -56,0 +57,7 @@ constinit PFNEXTRADRAWS g_pfnExtraDraws = nullptr;
++// (co-op) the friends' bodies, drawn with this frame's extra draws
++static const std::vector<SCENEGLOBSET>* s_paentCoop = nullptr;
++void OpenAvatarSetEntries(const std::vector<SCENEGLOBSET>* p) { s_paentCoop = p; }
++static bool FCoopEntry(const SCENEGLOBSET* p)
++{
++    return s_paentCoop && !s_paentCoop->empty() && p >= s_paentCoop->data() && p < s_paentCoop->data() + s_paentCoop->size();
++}
+@@ -343,0 +351,4 @@ void DeleteRetiredTextures()
++}  // namespace
++#include "coop/coop-shared/paint_gl.inc"   // (co-op) the players' own colours
++namespace
++{
+@@ -404,0 +416 @@ GLuint TexFromSel(const TEXSEL& sel)
++    if (tex != s_texWhite) CoopNoteTex(tex, sel.pbmp, sel.pclut);
+@@ -3545,0 +3558,8 @@ GLGLOB* PglInstanceCopyGpu(const GLOB& glob)
++// (co-op) a mesh this game has not shown yet, for what a friend throws
++void OpenShareUpload(GLOBSET& gs)
++{
++    bool fAny = false;
++    for (GLOB& glob : gs.aglob)
++        if (!glob.pgl) { BuildGlobGpu(glob); fAny |= glob.pgl != nullptr; }
++    if (fAny) FlushArena();
++}
+@@ -3562,0 +3583 @@ void ResetTextureCache()
++    CoopPaintWorld();
+@@ -4667,0 +4689,18 @@ void RenderPass(const SCENE& scene, const PASSVIEW& pv, const RENDEROPTS& native
++        if (s_paentCoop)
++            for (const SCENEGLOBSET& entry : *s_paentCoop)
++            {
++                if (!entry.pglobset || !entry.fTransform) continue;
++                const auto& aglob = entry.pglobset->aglob;
++                for (size_t i = 0; i < aglob.size() && i < entry.amatGlob.size() && i < entry.afVisible.size(); ++i)
++                {
++                    if (!entry.afVisible[i] || !aglob[i].fDraw) continue;
++                    // (only whole groups: one with bones but no bone matrices would be drawn torn apart)
++                    const bool fSkinned = !aglob[i].abone.empty() || (aglob[i].iglobTemplate >= 0
++                        && size_t(aglob[i].iglobTemplate) < aglob.size() && !aglob[size_t(aglob[i].iglobTemplate)].abone.empty());
++                    if (fSkinned && (i >= entry.aamatBone.size() || entry.aamatBone[i].empty())) continue;
++                    EXTRADRAW e;
++                    e.psgs = &entry; e.iglob = i; e.mat = entry.amatGlob[i]; e.alpha = 1.0f;
++                    e.fBounds = entry.fBounds; e.posBounds = entry.posBounds; e.sBoundsRadius = entry.sBoundsRadius; e.sMRD = entry.sMRD;
++                    s_aextra.push_back(e);
++                }
++            }
+@@ -4710,0 +4750,3 @@ void RenderPass(const SCENE& scene, const PASSVIEW& pv, const RENDEROPTS& native
++        if (FCoopEntry(x.psgs)) rec.psgs = x.psgs, rec.iglob = x.iglob;   // (whose colours: paint_gl.inc)
++        if (FCoopEntry(x.psgs) && x.iglob < x.psgs->aamatBone.size() && !x.psgs->aamatBone[x.iglob].empty())
++            rec.pamatBone = &x.psgs->aamatBone[x.iglob];
+@@ -5317,0 +5360,8 @@ void RenderPass(const SCENE& scene, const PASSVIEW& pv, const RENDEROPTS& native
++                    if (rec.psgs && !s_coopOid.empty())   // (co-op) a player's colours
++                        if (const auto itP = s_coopOid.find(rec.psgs->oid); itP != s_coopOid.end() && s_coopStyle[size_t(itP->second)].fAny)
++                            if (const GLuint t0 = s_astate[base.istate].tex, t1 = CoopPaintedTex(itP->second, t0); t1 != t0)
++                            {
++                                DSTATE stP = s_astate[base.istate];
++                                stP.tex = t1;
++                                base.istate = IstateOf(stP);
++                            }
+diff --git a/Sly3-Release/so.cpp b/Sly3-Release/so.cpp
+index b34acbd..1a0ee7b 100644
+--- a/Sly3-Release/so.cpp
++++ b/Sly3-Release/so.cpp
+@@ -1248,0 +1249 @@ NATIVEFN(0x1F7588, FAcceptContactAlo);
++bool OpenShareBodyHit(LO* plo, CTMSG* pctm);   // coop-shared/fight.hpp
+@@ -1292,0 +1294 @@ ALO* PaloAcceptContact(CTMSG* pctm)
++        if (!OpenShareBodyHit(pso, pctm)) return nullptr;   // (co-op) a friend's body: only a player's own hit counts
+diff --git a/Sly3-Release/spawner.cpp b/Sly3-Release/spawner.cpp
+index c434315..e1e350a 100644
+--- a/Sly3-Release/spawner.cpp
++++ b/Sly3-Release/spawner.cpp
+@@ -35,0 +36 @@ int NRandom();                                  // xfmath.h (0x11D3C0)
++#include "coop/share-v05469/hooks.hpp"
+@@ -310 +311 @@ void CheckSlots(SPAWNER& sp, const glm::vec3& pos)
+-            if (8.0f < g_clock.t - slot.tTime) ReleaseSlot(sp, slot, 0, false);
++            if (8.0f < g_clock.t - slot.tTime && !OpenShareWatched(slot.plo)) ReleaseSlot(sp, slot, 0, false);   // (co-op: a friend is with it)

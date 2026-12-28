@@ -1,0 +1,59 @@
+#pragma once
+// What each player looks like: colours per part for every character, and the colour of their name marker.
+// Kept in the co-op profile (coop-looks.ini) and told to the room. No engine types.
+#include "paint.hpp"
+#include "share-v05469/wire.hpp"
+#include <cstdio>
+#include <filesystem>
+#include <fstream>
+#include <string>
+namespace slycoop::looks {
+using paint::Look;using paint::Tint;using paint::Who;
+inline constexpr unsigned whos=5,slots=8;inline constexpr std::uint8_t type=8;
+struct Style{Who who{};Look look{};Tint name{};bool operator==(const Style&)const=default;};
+inline std::array<Look,whos> mine{};inline Tint name{};     // this player's, for every character
+inline std::array<Style,slots> friends{};                    // as they told us
+inline Who playing=Who::none;inline unsigned revision=1;      // raised by every change here
+inline int wanted=0;inline bool guests=false;                  // 0: the hero himself, 1..3: Carmelita (guests: this game can)
+inline constexpr const char* guest_names[4]={"Sly","Carmelita","Carmelita (snow)","Carmelita (dress)"};
+inline std::array<std::array<Look,whos>,3> wardrobe{};inline unsigned place=0;   // three kept looks per character
+inline std::filesystem::path file;
+inline Style own(){return {playing,mine[unsigned(playing)],name};}
+inline share::Bytes encode(share::Header h,const Style& s){
+    h.type=share::Type(type);auto o=share::detail::head(h);o.u(std::uint8_t(s.who));
+    const auto put=[&](const Tint& t){o.u(t.r);o.u(t.g);o.u(t.b);o.u(t.strength);};for(const auto& t:s.look)put(t);put(s.name);return o.b;
+}
+inline std::optional<Style> decode(std::span<const std::uint8_t> b){
+    share::detail::In i{share::body(b)};Style s;const auto w=i.u<std::uint8_t>();
+    const auto get=[&](Tint& t){t.r=i.u<std::uint8_t>();t.g=i.u<std::uint8_t>();t.b=i.u<std::uint8_t>();t.strength=i.u<std::uint8_t>();if(!t.strength)t={};};
+    for(auto& t:s.look)get(t);get(s.name);if(!i.ok||!i.b.empty()||w>=whos)return {};s.who=Who(w);return s;
+}
+inline constexpr const char* names[whos]={"","Sly","Bentley","Murray","Carmelita"};
+inline void save(){
+    if(file.empty())return;std::ofstream f(file,std::ios::binary);if(!f)return;char t[64];
+    const auto put=[&](const std::string& k,const Tint& v){std::snprintf(t,sizeof t,"%u %u %u %u",v.r,v.g,v.b,v.strength);f<<k<<" = "<<t<<'\n';};
+    for(unsigned w=1;w<whos;++w){const auto p=paint::parts(Who(w));for(std::size_t i=0;i<p.size();++i)if(mine[w][i].strength)put(std::string(names[w])+"."+p[i].key,mine[w][i]);}
+    for(unsigned n=0;n<3;++n)for(unsigned w=1;w<whos;++w){const auto p=paint::parts(Who(w));for(std::size_t i=0;i<p.size();++i)if(wardrobe[n][w][i].strength)put("kept"+std::to_string(n+1)+"."+names[w]+"."+p[i].key,wardrobe[n][w][i]);}
+    if(name.strength)put("name",name);
+    if(wanted)f<<"play_as = "<<wanted<<" 0 0 1\n";
+}
+inline void load(const std::filesystem::path& from){
+    file=from;mine={};wardrobe={};name={};wanted=0;std::ifstream f(from);for(std::string l;std::getline(f,l);){
+        const auto e=l.find(" = ");if(e==std::string::npos)continue;const auto k=l.substr(0,e);unsigned r,g,b,s;
+        if(std::sscanf(l.c_str()+e+3,"%u %u %u %u",&r,&g,&b,&s)!=4||r>255||g>255||b>255||!s||s>255)continue;
+        const Tint t{std::uint8_t(r),std::uint8_t(g),std::uint8_t(b),std::uint8_t(s)};if(k=="name"){name=t;continue;}
+        if(k=="play_as"){wanted=r<4?int(r):0;continue;}
+        for(unsigned w=1;w<whos;++w){const auto p=paint::parts(Who(w));for(std::size_t i=0;i<p.size();++i){const auto key=std::string(names[w])+"."+p[i].key;if(k==key)mine[w][i]=t;for(unsigned n=0;n<3;++n)if(k=="kept"+std::to_string(n+1)+"."+key)wardrobe[n][w][i]=t;}}
+    }
+}
+inline void set(std::size_t part,const Tint& t){if(part<paint::parts(playing).size())mine[unsigned(playing)][part]=t.strength?t:Tint{};else name=t.strength?t:Tint{};++revision;save();}
+inline Tint get(std::size_t part){return part<paint::parts(playing).size()?mine[unsigned(playing)][part]:name;}
+// 0: the original clothes; otherwise the outfit of that number. -1: the player's own mix.
+inline int outfit(){const auto& l=mine[unsigned(playing)];if(!paint::any(l))return 0;for(std::size_t i=0;i<std::size(paint::outfits);++i)if(l==paint::dressed(playing,paint::outfits[i]))return int(i)+1;return -1;}
+inline void wear(const Look& l){mine[unsigned(playing)]=l;++revision;save();}
+inline void wear_outfit(int n){const int most=int(std::size(paint::outfits));n=n<0?most:n>most?0:n;wear(n?paint::dressed(playing,paint::outfits[n-1]):Look{});}
+inline bool kept(){return paint::any(wardrobe[place][unsigned(playing)]);}
+inline void keep(){wardrobe[place][unsigned(playing)]=mine[unsigned(playing)];save();}
+inline void take(){if(kept())wear(wardrobe[place][unsigned(playing)]);}
+inline void clear(){mine[unsigned(playing)]={};name={};++revision;save();}
+}

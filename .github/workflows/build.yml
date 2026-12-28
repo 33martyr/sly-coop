@@ -70,9 +70,9 @@ jobs:
           $cc = Join-Path $env:SLY_LLVM_BIN 'x86_64-w64-mingw32-clang++.exe'
           & $rc /fo launcher.res launcher.rc
           if ($LASTEXITCODE) { throw 'Resources failed' }
-          & $cc -std=c++20 -O2 -Wall -Wextra -Wpedantic -Werror -static -municode -mwindows -D_WIN32_WINNT=0x0A00 launcher.cpp launcher.res -o 'sly-coop-launcher.exe' -lcomctl32 -lshell32 -lole32 -luuid -lgdi32 -luser32
+          & $cc -std=c++20 -O2 -Wall -Wextra -Werror -Wno-missing-field-initializers -static -municode -mwindows -D_WIN32_WINNT=0x0A00 launcher.cpp launcher.res -o 'sly-coop-launcher.exe' -lws2_32 -lgdiplus -lbcrypt -lversion -ladvapi32 -liphlpapi -lcomctl32 -lshell32 -lole32 -luuid -lgdi32 -luser32
           if ($LASTEXITCODE) { throw 'Launcher compile failed' }
-          & $cc -std=c++20 -O2 -Wall -Wextra -Wpedantic -static -municode -D_WIN32_WINNT=0x0A00 tests.cpp -o launcher-tests.exe -lshell32 -lole32 -luuid
+          & $cc -std=c++20 -O2 -Wall -Wextra -Wno-missing-field-initializers -static -municode -D_WIN32_WINNT=0x0A00 tests.cpp -o launcher-tests.exe -lbcrypt -lversion -ladvapi32 -lshell32 -lole32 -luuid -luser32
           if ($LASTEXITCODE) { throw 'Launcher tests compile failed' }
           & .\launcher-tests.exe
           if ($LASTEXITCODE) { throw 'Launcher tests failed' }

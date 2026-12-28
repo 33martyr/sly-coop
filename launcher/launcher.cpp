@@ -1,271 +1,369 @@
+// Sly Co-op launcher for Sly 2 and Sly 3: SafeHouse-style layout, own code and drawn artwork. Launching and checks stay in launcher_core.hpp.
+#if __has_include("game_hash.hpp")
+#include "game_hash.hpp"
+#endif
 #include "launcher_core.hpp"
+#include <objidl.h>
+#include <gdiplus.h>
+#include <windowsx.h>
+#include "net.hpp"
 #include <shobjidl.h>
-#include <commctrl.h>
-#include <thread>
-#include <array>
+#include <atomic>
+#include <cmath>
 #include <memory>
-#include <stdexcept>
-
-using namespace slylauncher;
+#include <random>
+#include <thread>
+using namespace slylauncher;using namespace Gdiplus;
 namespace {
-constexpr COLORREF bg=RGB(14,22,32),panel=RGB(23,35,48),panel2=RGB(30,46,61),line=RGB(58,78,95),
-    teal=RGB(99,230,207),gold=RGB(255,195,98),ink=RGB(234,242,248),muted=RGB(164,184,199),dim=RGB(104,129,148),
-    error_col=RGB(255,142,146);
-constexpr UINT MsgOutput=WM_APP+10,MsgFinished=WM_APP+11;
-enum Id {ModeUi=100,ModeHost,ModeGuest,Room,Address,Port,Lan,Root,Node,Install,Data,BrowseRoot,BrowseNode,BrowseInstall,BrowseData,Verify,Play,Log};
-struct Result{ProcessResult p;bool dry;};
-HWND hwnd{},room{},address{},port{},lan{},root{},node{},install{},data{},logbox{},verify{},play{};
-std::array<HWND,3> modes{};
-std::array<HWND,4> browse{};
+constexpr UINT MsgOut=WM_APP+1,MsgDone=WM_APP+2,MsgUnpack=WM_APP+3,MsgRooms=WM_APP+4,MsgNote=WM_APP+5;
+enum Id{None,NavPlay,NavHost,NavJoin,NavSettings,NavLog,Quit,Play,Verify,OpenGame,OpenLogs,NewCode,CopyCode,Lan,BIso2,BIso3,BInstall,BRoot,PickIso,Start,NavOptions,Pick2,Pick3,Debug,Internet,FindRooms,Room0,Room1,Room2,EditBase=100,OptBack=200,OptNext=300};
+enum class Page{play,host,join,options,settings,log};
+struct Hot{int id;RectF r;};
+HWND win{};HWND eRoom{},eAddr{},ePort{},eName{},eLog{},ePath[4]{};HBRUSH fieldBrush{};HFONT fieldFont{},monoFont{};
+Page page=Page::play;std::vector<Hot> hots;int hover=0,down=0,focus=0;float scale=1;bool lan=false,missions=false,internet=false,seeking=false,sought=false,busy=false,playing=false;Game game=Game::two;
+int health=0;W note,logText;std::vector<net::Found> found;   // health: 0 not checked, 1 checking, 2 ready, 3 problem
+Color C(BYTE r,BYTE g,BYTE b,BYTE a=255){return Color(a,r,g,b);}
+const Color Side=C(4,7,16),Ink=C(241,245,252),Soft=C(164,178,206),Dim=C(110,126,160),Gold=C(244,199,49),Line=C(34,50,86),Sel=C(20,33,64),Card=C(12,20,40,235);
+W read_field(HWND h){int n=GetWindowTextLengthW(h);W s(std::size_t(n)+1,0);GetWindowTextW(h,s.data(),n+1);s.resize(std::size_t(n));while(!s.empty()&&std::iswspace(s.back()))s.pop_back();while(!s.empty()&&std::iswspace(s.front()))s.erase(0,1);return s;}
+fs::path config(){return known(FOLDERID_LocalAppData)/L"SlyCoop"/L"launcher.ini";}
+void save(){
+    std::error_code e;const auto f=config();fs::create_directories(f.parent_path(),e);if(e)return;
+    auto put=[&](const wchar_t* k,const W& v){WritePrivateProfileStringW(L"launcher",k,v.c_str(),f.c_str());};
+    put(L"room",read_field(eRoom));put(L"name",read_field(eName));put(L"address",read_field(eAddr));put(L"port",read_field(ePort));put(L"lan",lan?L"1":L"0");put(L"internet",internet?L"1":L"0");put(L"missions",missions?L"1":L"0");
+    put(L"game",info(game).id);const wchar_t* k[]{L"iso",L"iso3",L"install",L"root"};for(int i=0;i<4;++i)put(k[i],read_field(ePath[i]));
+}
+W load(const wchar_t* k,const W& d){W b(4096,0);const DWORD n=GetPrivateProfileStringW(L"launcher",k,d.c_str(),b.data(),4096,config().c_str());b.resize(n);return b.empty()?d:b;}
+int iso_field(){return game==Game::three?1:0;}
+bool has_iso(){return file(read_field(ePath[iso_field()]));}
+Options game_options(){return {read_field(ePath[3]),read_field(ePath[2]),game};}
+// Read again only when the page opens, the game changes or an option is set.
+std::vector<std::string> shown;bool debugOn=false;
+void read_options(){const auto o=game_options();shown.clear();for(const auto& x:options())shown.push_back(o.get(x));debugOn=o.debug();}
+W new_code(){static const wchar_t a[]=L"ABCDEFGHJKLMNPQRSTUVWXYZ23456789";std::random_device r;W s=L"SLY-";for(int i=0;i<6;++i)s+=a[r()%32];return s;}
+// This PC's address on the home network: the adapter that has a gateway.
+W own_address(){
+    ULONG n=32768;std::vector<BYTE> b(n);auto* a=reinterpret_cast<IP_ADAPTER_ADDRESSES*>(b.data());
+    const ULONG f=GAA_FLAG_INCLUDE_GATEWAYS|GAA_FLAG_SKIP_ANYCAST|GAA_FLAG_SKIP_MULTICAST|GAA_FLAG_SKIP_DNS_SERVER;
+    ULONG e=GetAdaptersAddresses(AF_INET,f,nullptr,a,&n);if(e==ERROR_BUFFER_OVERFLOW){b.resize(n);a=reinterpret_cast<IP_ADAPTER_ADDRESSES*>(b.data());e=GetAdaptersAddresses(AF_INET,f,nullptr,a,&n);}
+    if(e!=NO_ERROR)return {};
+    for(;a;a=a->Next)if(a->OperStatus==IfOperStatusUp&&a->FirstGatewayAddress)for(auto* u=a->FirstUnicastAddress;u;u=u->Next){
+        const auto* p=reinterpret_cast<const BYTE*>(&reinterpret_cast<const sockaddr_in*>(u->Address.lpSockaddr)->sin_addr);
+        const W s=std::to_wstring(p[0])+L"."+std::to_wstring(p[1])+L"."+std::to_wstring(p[2])+L"."+std::to_wstring(p[3]);if(ip_kind(s)==IP::private_lan)return s;}
+    return {};
+}
+bool own_child(HWND h){return h==eName||h==eRoom||h==eAddr||h==ePort||h==eLog||std::find(std::begin(ePath),std::end(ePath),h)!=std::end(ePath);}
 
-Role role=Role::ui;bool allowLan=false,busy=false;
-W status=L"Ready for a setup check.";COLORREF statusColor=muted;
-int dpi=96;HFONT normal{},small{},heading{},title{},bold{};HBRUSH editBrush{};std::size_t logChars=0;
-int S(int n){return MulDiv(n,dpi,96);}
-RECT R(int x,int y,int w,int h){return {S(x),S(y),S(x+w),S(y+h)};}
-void fill(HDC dc,RECT r,COLORREF c){HBRUSH b=CreateSolidBrush(c);FillRect(dc,&r,b);DeleteObject(b);}
-HFONT font(int pixels,int weight){return CreateFontW(-S(pixels),0,0,0,weight,FALSE,FALSE,FALSE,DEFAULT_CHARSET,OUT_DEFAULT_PRECIS,CLIP_DEFAULT_PRECIS,CLEARTYPE_QUALITY,DEFAULT_PITCH|FF_DONTCARE,L"Segoe UI");}
-void fonts(){
-    for(auto f:{normal,small,heading,title,bold})if(f)DeleteObject(f);
-    normal=font(15,FW_NORMAL);small=font(13,FW_NORMAL);heading=font(19,FW_SEMIBOLD);title=font(30,FW_BOLD);bold=font(14,FW_SEMIBOLD);
+void round(GraphicsPath& p,RectF r,float d){d=std::min({d*2,r.Width,r.Height});p.AddArc(r.X,r.Y,d,d,180,90);p.AddArc(r.GetRight()-d,r.Y,d,d,270,90);p.AddArc(r.GetRight()-d,r.GetBottom()-d,d,d,0,90);p.AddArc(r.X,r.GetBottom()-d,d,d,90,90);p.CloseFigure();}
+void box(Graphics& g,RectF r,float d,Color fill,Color edge=Color(0,0,0,0)){GraphicsPath p;round(p,r,d);SolidBrush b(fill);g.FillPath(&b,&p);if(edge.GetA()){Pen e(edge,1);g.DrawPath(&e,&p);}}
+void text(Graphics& g,const W& s,RectF r,float size,Color c,int style=FontStyleRegular,StringAlignment h=StringAlignmentNear,StringAlignment v=StringAlignmentCenter,bool wrap=false,const wchar_t* face=L"Segoe UI"){
+    FontFamily f(face);Font font(&f,size,style,UnitPixel);StringFormat q;q.SetAlignment(h);q.SetLineAlignment(v);q.SetTrimming(StringTrimmingEllipsisCharacter);if(!wrap)q.SetFormatFlags(StringFormatFlagsNoWrap);
+    SolidBrush b(c);g.DrawString(s.c_str(),-1,&font,r,&q,&b);
 }
-void text(HDC dc,const wchar_t*s,RECT r,HFONT f,COLORREF c,UINT format=DT_LEFT|DT_VCENTER|DT_SINGLELINE|DT_NOPREFIX){
-    auto old=SelectObject(dc,f);SetBkMode(dc,TRANSPARENT);SetTextColor(dc,c);DrawTextW(dc,s,-1,&r,format);SelectObject(dc,old);
+void icon(Graphics& g,wchar_t ch,RectF r,float size,Color c){text(g,W(1,ch),r,size,c,FontStyleRegular,StringAlignmentCenter,StringAlignmentCenter,false,L"Segoe MDL2 Assets");}
+// Two crossed hooked staffs under a moon: our own mark for two thieves.
+void mark(Graphics& g,float x,float y,float s){
+    const auto st=g.Save();g.TranslateTransform(x,y);g.ScaleTransform(s,s);
+    SolidBrush moon(C(38,92,176));g.FillEllipse(&moon,-46.f,-50.f,92.f,92.f);SolidBrush in(C(24,60,128));g.FillEllipse(&in,-37.f,-41.f,74.f,74.f);
+    for(int i=0;i<2;++i){
+        const auto t=g.Save();if(i)g.ScaleTransform(-1,1);g.RotateTransform(32);
+        for(int k=0;k<2;++k){Pen p(k?Gold:Color(255,5,9,20),k?8.f:15.f);p.SetStartCap(LineCapRound);p.SetEndCap(LineCapRound);p.SetLineJoin(LineJoinRound);
+            GraphicsPath q;q.AddLine(0.f,58.f,0.f,-34.f);q.AddArc(0.f,-54.f,38.f,38.f,180.f,205.f);g.DrawPath(&p,&q);}
+        g.Restore(t);
+    }
+    g.Restore(st);
 }
-void card(HDC dc,RECT r,COLORREF color,COLORREF border,int rad=13){
-    HPEN pen=CreatePen(PS_SOLID,S(1),border);HBRUSH b=CreateSolidBrush(color);
-    auto p=SelectObject(dc,pen),q=SelectObject(dc,b);RoundRect(dc,r.left,r.top,r.right,r.bottom,S(rad),S(rad));SelectObject(dc,p);SelectObject(dc,q);DeleteObject(pen);DeleteObject(b);
+void title_art(Graphics& g,float x,float y,float w){
+    mark(g,x,y-34,1.85f);
+    FontFamily f(L"Segoe UI Black"),fb(L"Segoe UI");const FontFamily* use=f.IsAvailable()?&f:&fb;StringFormat q;q.SetAlignment(StringAlignmentCenter);
+    auto draw=[&](const wchar_t* s,float size,float top,Color a,Color b){
+        GraphicsPath p;p.AddString(s,-1,use,FontStyleBold|FontStyleItalic,size,RectF(x-w/2,top,w,size*1.5f),&q);
+        for(auto [c,t]:{std::pair{Color(255,3,6,14),13.f},std::pair{Color(255,232,240,252),4.f}}){Pen e(c,t);e.SetLineJoin(LineJoinRound);g.DrawPath(&e,&p);}
+        LinearGradientBrush l(RectF(x-w/2,top,w,size*1.4f),a,b,LinearGradientModeVertical);g.FillPath(&l,&p);
+    };
+    if(game==Game::three)draw(L"SLY 3 CO-OP",74,y+44,C(120,232,214),C(14,104,128));else draw(L"SLY 2 CO-OP",74,y+44,C(82,160,255),C(16,64,190));draw(L"HEISTS TOGETHER",25,y+136,C(255,222,110),C(214,150,20));
 }
-HWND edit(Id id,const W& value,bool multiline=false){
-    DWORD style=WS_CHILD|WS_VISIBLE|WS_TABSTOP|ES_LEFT|ES_AUTOHSCROLL;
-    if(multiline)style=WS_CHILD|WS_VISIBLE|WS_TABSTOP|WS_VSCROLL|WS_HSCROLL|ES_LEFT|ES_READONLY|ES_MULTILINE|ES_AUTOVSCROLL|ES_AUTOHSCROLL;
-    HWND h=CreateWindowExW(WS_EX_CLIENTEDGE,L"EDIT",value.c_str(),style,0,0,60,30,hwnd,reinterpret_cast<HMENU>(static_cast<UINT_PTR>(id)),GetModuleHandleW(nullptr),nullptr);
-    SendMessageW(h,WM_SETFONT,reinterpret_cast<WPARAM>(normal),TRUE);
-    SendMessageW(h,EM_SETLIMITTEXT,multiline?120000:32760,0);
-    if(!multiline)SendMessageW(h,EM_SETMARGINS,EC_LEFTMARGIN|EC_RIGHTMARGIN,MAKELPARAM(S(8),S(8)));
-    return h;
+void hot(int id,RectF r){hots.push_back({id,r});}
+void button(Graphics& g,int id,RectF r,const W& s,wchar_t ic,bool primary=false,bool enabled=true){
+    const bool h=enabled&&(hover==id||focus==id);
+    if(primary)box(g,r,6,enabled?(down==id?C(214,170,30):h?C(255,214,72):Gold):C(70,66,44));
+    else box(g,r,6,h?C(26,42,80):C(12,20,42),h?C(86,118,190):Line);
+    const Color c=!enabled?Dim:primary?C(12,14,20):Ink;const float size=primary?20.f:15.f;
+    RectF m;FontFamily f(L"Segoe UI");Font font(&f,size,primary?FontStyleBold:FontStyleRegular,UnitPixel);g.MeasureString(s.c_str(),-1,&font,PointF(0,0),&m);
+    const float gap=ic?size+10:0,x=r.X+(r.Width-m.Width-gap)/2;
+    if(ic)icon(g,ic,RectF(x,r.Y,size+4,r.Height),size,c);
+    text(g,s,RectF(x+gap,r.Y,m.Width+6,r.Height),size,c,primary?FontStyleBold:FontStyleRegular);
+    if(focus==id){Pen p(Gold,1.5f);GraphicsPath q;round(q,RectF(r.X-3,r.Y-3,r.Width+6,r.Height+6),8);g.DrawPath(&p,&q);}
+    if(enabled)hot(id,r);
 }
-HWND button(Id id,const wchar_t* name){
-    HWND h=CreateWindowExW(0,L"BUTTON",name,WS_CHILD|WS_VISIBLE|WS_TABSTOP|BS_OWNERDRAW,0,0,60,30,hwnd,reinterpret_cast<HMENU>(static_cast<UINT_PTR>(id)),GetModuleHandleW(nullptr),nullptr);
-    SendMessageW(h,WM_SETFONT,reinterpret_cast<WPARAM>(bold),TRUE);return h;
+void link(Graphics& g,int id,RectF r,const W& s,wchar_t ic){const bool h=hover==id||focus==id;icon(g,ic,RectF(r.X,r.Y,24,r.Height),15,h?Gold:Soft);text(g,s,RectF(r.X+36,r.Y,r.Width-36,r.Height),15,h?Ink:Soft);hot(id,r);}
+float pill(Graphics& g,float x,float y,const W& s,Color dot,bool green){
+    RectF m;FontFamily f(L"Segoe UI");Font font(&f,13,FontStyleRegular,UnitPixel);g.MeasureString(s.c_str(),-1,&font,PointF(0,0),&m);
+    RectF r(x,y,m.Width+34,30);box(g,r,15,green?C(16,48,38):C(18,26,46),green?C(40,110,78):Line);SolidBrush b(dot);g.FillEllipse(&b,x+12,y+11,8.f,8.f);text(g,s,RectF(x+26,y,m.Width+6,30),13,Ink);return r.GetRight()+8;
 }
-W value(HWND h){int n=GetWindowTextLengthW(h);W s(size_t(n)+1,L'\0');GetWindowTextW(h,s.data(),n+1);s.resize(size_t(n));return s;}
-void move(HWND h,int x,int y,int w,int hgt){MoveWindow(h,S(x),S(y),S(std::max(w,1)),S(hgt),TRUE);}
-int width_logical(){RECT r{};GetClientRect(hwnd,&r);return MulDiv(r.right,96,dpi);}
-int height_logical(){RECT r{};GetClientRect(hwnd,&r);return MulDiv(r.bottom,96,dpi);}
+void size_of(float& w,float& h){RECT r;GetClientRect(win,&r);w=float(r.right)/scale;h=float(r.bottom)/scale;}
+struct Place{float x,y,w,h;};
+void put(HWND h,bool show,Place p){if(show)SetWindowPos(h,nullptr,int(p.x*scale),int(p.y*scale),int(p.w*scale),int(p.h*scale),SWP_NOZORDER|SWP_NOACTIVATE);if(bool(IsWindowVisible(h))!=show)ShowWindow(h,show?SW_SHOWNA:SW_HIDE);}
+constexpr float side=244;
 void layout(){
-    const int w=width_logical(),h=height_logical(),x=310,avail=w-x-30;
-    int modew=(avail-56)/3;
-    move(modes[0],x+16,164,modew,39);move(modes[1],x+24+modew,164,modew,39);move(modes[2],x+32+modew*2,164,avail-48-modew*2,39);
-    const int roomw=std::max(120,(avail-64)*42/100),ipw=std::max(130,(avail-64)*39/100),portw=avail-64-roomw-ipw;
-    move(room,x+16,245,roomw,31);move(address,x+24+roomw,245,ipw,31);move(port,x+32+roomw+ipw,245,portw+16,31);
-    move(lan,x+16,288,avail-32,32);
-    HWND paths[]{root,node,install,data};for(int i=0;i<4;i++){move(paths[i],x+144,382+i*37,avail-242,29);move(browse[i],w-118,382+i*37,72,29);}
-    move(verify,x+16,551,(avail-42)/2,42);move(play,x+26+(avail-42)/2,551,avail-42-(avail-42)/2,42);
-    move(logbox,x+16,651,avail-32,std::max(55,h-651-45));
-    InvalidateRect(hwnd,nullptr,TRUE);
+    float w,h;size_of(w,h);const bool room=page==Page::host||page==Page::join;const float x=side+48;
+    put(eRoom,room,{x+14,h-330,250,24});put(eAddr,room,{x+14,h-250,170,24});put(ePort,room,{x+214,h-250,74,24});
+    for(int i=0;i<4;++i)put(ePath[i],page==Page::settings,{x+14,136+float(i)*80,w-x-48-14-134,24});
+    put(eName,page==Page::settings,{x+14,456,250,24});put(eLog,page==Page::log,{x+12,112,w-x-48-24,h-112-72});InvalidateRect(win,nullptr,FALSE);
 }
-void state(){
-    for(auto m:modes){EnableWindow(m,!busy);InvalidateRect(m,nullptr,TRUE);}
-    const bool direct=role!=Role::ui&&!busy;
-    for(auto h:{room,address,port,lan})EnableWindow(h,direct);
-    for(auto h:{root,node,install,data})EnableWindow(h,!busy);
-    for(auto h:browse)EnableWindow(h,!busy);
-    EnableWindow(play,!busy);EnableWindow(verify,!busy);InvalidateRect(lan,nullptr,TRUE);InvalidateRect(hwnd,nullptr,FALSE);
-}
-void set_status(W message,COLORREF c=muted){status=std::move(message);statusColor=c;InvalidateRect(hwnd,nullptr,FALSE);}
-void append(W s){
-    if(s.empty())return;
-    W normalized;normalized.reserve(s.size()+8);
-    for(size_t i=0;i<s.size();i++){if(s[i]==L'\n'&&(i==0||s[i-1]!=L'\r'))normalized+=L'\r';normalized+=s[i];}
-    if(normalized.size()>100000)normalized.erase(0,normalized.size()-100000);
-    SendMessageW(logbox,EM_SETREADONLY,FALSE,0);
-    if(logChars+normalized.size()>110000){
-        int n=GetWindowTextLengthW(logbox);int cut=std::max(0,n-45000);
-        SendMessageW(logbox,EM_SETSEL,0,cut);SendMessageW(logbox,EM_REPLACESEL,FALSE,reinterpret_cast<LPARAM>(L""));logChars=size_t(GetWindowTextLengthW(logbox));
+void field(Graphics& g,Place p,const W& label){text(g,label,RectF(p.x-14,p.y-36,p.w+60,22),13,Soft);box(g,RectF(p.x-14,p.y-9,p.w+28,p.h+18),6,C(9,15,32),Line);}
+void paint(Graphics& g){
+    float w,h;size_of(w,h);hots.clear();g.ScaleTransform(scale,scale);g.SetSmoothingMode(SmoothingModeAntiAlias);g.SetTextRenderingHint(TextRenderingHintClearTypeGridFit);g.SetPixelOffsetMode(PixelOffsetModeHalf);
+    LinearGradientBrush bg(RectF(side,0,w-side,h+1),page==Page::join?C(34,24,58):page==Page::host?C(16,34,72):C(16,42,40),C(4,7,18),LinearGradientModeVertical);g.FillRectangle(&bg,side,0.f,w-side,h);
+    const float mid=side+(w-side)/2;
+    if(page==Page::play||page==Page::host||page==Page::join){
+        GraphicsPath p;p.AddEllipse(mid-420,-140.f,840.f,560.f);PathGradientBrush glow(&p);glow.SetCenterColor(page==Page::join?C(120,84,190,120):page==Page::host?C(48,104,210,120):C(48,132,92,130));Color none[]{C(0,0,0,0)};int n=1;glow.SetSurroundColors(none,&n);g.FillPath(&glow,&p);
+        title_art(g,mid,page==Page::play?188.f:std::clamp(h-526,150.f,188.f),640);
     }
-    const int end=GetWindowTextLengthW(logbox);
-    SendMessageW(logbox,EM_SETSEL,end,end);
-    SendMessageW(logbox,EM_REPLACESEL,FALSE,reinterpret_cast<LPARAM>(normalized.c_str()));
-    SendMessageW(logbox,EM_SETREADONLY,TRUE,0);
-    SendMessageW(logbox,EM_SCROLLCARET,0,0);logChars=size_t(GetWindowTextLengthW(logbox));
+    SolidBrush sb(Side);g.FillRectangle(&sb,0.f,0.f,side,h);Pen ln(Line,1);g.DrawLine(&ln,side,0.f,side,h);
+    mark(g,52,50,.52f);text(g,L"Sly Co-op",RectF(92,26,150,48),23,Ink,FontStyleBold);
+    // Which game: on every page, so rooms and options always say what they are for.
+    if(page!=Page::settings&&page!=Page::log){
+        const float gw=232,gx=page==Page::options?w-48-gw*2-8:mid-gw-4;int i=0;
+        for(auto [id,which]:{std::pair{Pick2,Game::two},std::pair{Pick3,Game::three}}){
+            const RectF r(gx+float(i++)*(gw+8),page==Page::options?30.f:16.f,gw,38);const bool on=game==which,h=hover==id||focus==id;
+            box(g,r,19,on?Gold:h?C(26,42,80):C(12,20,42,200),on?Gold:h?C(86,118,190):Line);text(g,page==Page::options?W(info(which).name):W(info(which).title),r,14,on?C(12,14,20):h?Ink:Soft,on?FontStyleBold:FontStyleRegular,StringAlignmentCenter);
+            if(focus==id){Pen q(Ink,1.5f);GraphicsPath z;round(z,RectF(r.X-3,r.Y-3,r.Width+6,r.Height+6),22);g.DrawPath(&q,&z);}
+            if(!busy)hot(id,r);
+        }
+    }
+    text(g,L"PLAY",RectF(21,92,180,20),11,Dim,FontStyleBold);
+    struct N{int id;Page p;const wchar_t* s;wchar_t ic;float y;};
+    for(const N& n:{N{NavPlay,Page::play,L"Play",0xE7FC,120},N{NavHost,Page::host,L"Host a room",0xE716,176},N{NavJoin,Page::join,L"Join a room",0xE8FA,232},
+        N{NavOptions,Page::options,L"Game options",0xE9E9,288},N{NavSettings,Page::settings,L"Settings",0xE713,h-190},N{NavLog,Page::log,L"Activity log",0xE7C3,h-140}}){
+        const RectF r(8,n.y,side-16,48);if(page==n.p){box(g,r,10,Sel);SolidBrush b(Gold);g.FillRectangle(&b,8.f,n.y+8,3.f,32.f);}else if(hover==n.id||focus==n.id)box(g,r,10,C(12,20,40));
+        icon(g,n.ic,RectF(20,n.y,28,48),17,page==n.p?Gold:Soft);text(g,n.s,RectF(58,n.y,side-70,48),15,page==n.p?Ink:Soft,page==n.p?FontStyleBold:FontStyleRegular);hot(n.id,r);
+    }
+    g.DrawLine(&ln,15.f,h-204,side-15,h-204);
+    {const RectF r(8,h-90,side-16,48);if(hover==Quit||focus==Quit)box(g,r,10,C(12,20,40));icon(g,0xE7E8,RectF(20,h-90,28,48),17,Soft);text(g,L"Quit",RectF(58,h-90,120,48),15,Soft);hot(Quit,r);}
+    text(g,L"R21",RectF(21,h-34,60,20),12,Dim);
+    const float x=side+48,rx=w-48-340;
+    if(page==Page::play||page==Page::host||page==Page::join){
+        const bool ready=!busy;
+        button(g,Play,RectF(rx,h-404,340,58),playing?W(L"Playing…"):busy?W(L"Checking…"):!has_iso()?L"Choose your "+W(info(game).name)+L" ISO":W(page==Page::play?L"Play":page==Page::host?L"Host and play":L"Join and play"),busy?0:0xE768,true,ready);
+        button(g,Verify,RectF(rx,h-334,340,38),L"Check files",0xE73E,false,ready);
+        button(g,Start,RectF(rx,h-286,340,38),game==Game::three?(missions?L"Venice: missions":L"Venice: free roam"):missions?L"Paris: missions":L"Paris: free roam",0xE707,false,ready);
+        if(page==Page::join){   // rooms that answered on the home network
+            box(g,RectF(rx,h-236,340,152),8,C(9,15,32,225),Line);text(g,L"Rooms on your network",RectF(rx+14,h-232,200,30),13,Soft,FontStyleBold);
+            if(!seeking)link(g,FindRooms,RectF(rx+222,h-232,110,30),sought?L"Again":L"Search",0xE72C);
+            for(int i=0;i<3&&i<int(found.size());++i){
+                const auto& f=found[std::size_t(i)];const RectF r(rx+8,h-200+float(i)*37,324,34);const bool on=hover==Room0+i||focus==Room0+i;box(g,r,6,on?C(26,42,80):C(14,22,44),on?C(86,118,190):Line);
+                text(g,(f.room.name.empty()?W(L"A room"):utf8(f.room.name))+L"  \u00b7  Sly "+std::to_wstring(int(f.room.game)),RectF(r.X+12,r.Y,220,r.Height),14,Ink);
+                text(g,std::to_wstring(int(f.room.players))+L"/"+std::to_wstring(int(f.room.most)),RectF(r.X+240,r.Y,72,r.Height),14,f.room.players<f.room.most?C(120,220,160):C(255,150,150),FontStyleBold,StringAlignmentFar);if(!busy)hot(Room0+i,r);
+            }
+            if(found.empty())text(g,seeking?L"Searching\u2026":sought?L"No rooms found. The host has to be playing with \"Play with other PCs\" on.":L"Search for friends who are hosting on the same network.",RectF(rx+14,h-198,312,60),13,Dim,FontStyleRegular,StringAlignmentNear,StringAlignmentNear,true);
+        }else{
+            link(g,PickIso,RectF(rx+14,h-168,320,30),has_iso()?L"Change ISO":L"Choose ISO",0xE958);
+            link(g,OpenGame,RectF(rx+14,h-236,320,30),L"Open the mod folder",0xE8B7);
+            link(g,OpenLogs,RectF(rx+14,h-202,320,30),L"Open game logs",0xE8B7);
+        }
+        if(page!=Page::play){
+            field(g,{x+14,h-330,250,24},L"Room code");field(g,{x+14,h-250,170,24},page==Page::host?L"Your IP address":L"Host's IP address");field(g,{x+214,h-250,74,24},L"Port");
+            if(page==Page::host)link(g,NewCode,RectF(x+296,h-333,90,30),L"New",0xE72C);
+            link(g,CopyCode,RectF(x+(page==Page::host?386.f:296.f),h-333,100,30),L"Copy",0xE8C8);
+            const auto flip=[&](int id,float y,bool on,const wchar_t* s){box(g,RectF(x,y,44,22),11,on?C(40,130,88):C(30,40,66),on?C(70,170,120):Line);SolidBrush k(Ink);g.FillEllipse(&k,on?x+24:x+3,y+2.5f,17.f,17.f);
+                if(focus==id){Pen p(Gold,1.5f);g.DrawRectangle(&p,x-3,y-3,50.f,28.f);}text(g,s,RectF(x+56,y-4,rx-x-60,30),14,Soft);hot(id,RectF(x,y-3,rx-x-10,28));};
+            flip(Lan,h-207,lan,L"Play with other PCs");
+            if(page==Page::host&&lan)flip(Internet,h-180,internet,L"Also over the internet (opens a port on my router while I play)");
+        }
+        const Color dot=health==2?C(74,214,120):health==3?C(255,110,110):health==1?Gold:C(126,144,186);
+        float px=pill(g,x,h-152,!has_iso()?L"ISO needed":health==2?L"Ready to play":health==3?L"Needs attention":health==1?L"Checking":L"Not checked yet",dot,health==2);
+        if(px+130<rx)pill(g,px,h-152,health==2?(game==Game::three?L"Europe v1.00":L"Europe v2.01"):L"SafeHouse 0.5.469",C(126,144,186),false);
+        text(g,page==Page::play?info(game).title:page==Page::host?L"Host a room":L"Join a room",RectF(x-3,h-124,rx-x,46),page==Page::play?31.f:29.f,Ink,FontStyleBold);
+        W d=note.empty()?(!has_iso()?L"Choose your own "+W(info(game).name)+L" ISO to start. You only need to do this once.":page==Page::play?W(game==Game::three?L"Plays alone, straight in Venice. To play together, use Host a room and Join a room.":L"Plays alone, straight in Paris. To play together, use Host a room and Join a room."):W(page==Page::host?L"Press Host and play first. Then your friend uses Join a room with this code, address and port.":L"Use the code, address and port the host gave you. You both need the same game selected.")):note;
+        text(g,d,RectF(x,h-76,w-x-48,44),15,health==3&&!note.empty()?C(255,164,164):Soft,FontStyleRegular,StringAlignmentNear,StringAlignmentNear,true);
+    }else if(page==Page::options){
+        text(g,L"Game options",RectF(x-3,28,400,46),29,Ink,FontStyleBold);
+        text(g,L"SafeHouse's options for "+W(info(game).name)+L" co-op. Your normal SafeHouse settings stay as they are.",RectF(x,76,w-x-48,24),14,Soft);
+        const bool can=!busy;
+        {   // the debug menu
+            const RectF r(x,108,w-x-48,58);box(g,r,8,hover==Debug&&can?C(18,30,58):C(9,15,32),Line);const RectF t(x+16,125,44,24);box(g,t,12,debugOn?C(40,130,88):C(30,40,66),debugOn?C(70,170,120):Line);SolidBrush k(Ink);g.FillEllipse(&k,debugOn?t.X+23:t.X+3,t.Y+3,18.f,18.f);
+            if(focus==Debug){Pen q(Gold,1.5f);g.DrawRectangle(&q,t.X-3,t.Y-3,50.f,30.f);}
+            text(g,L"Debug menu",RectF(x+76,113,300,24),15,Ink,FontStyleBold);text(g,L"F1 opens it in the game. Its cheats and map changes affect your game only, so friends may see things differently.",RectF(x+76,136,w-x-48-92,22),13,Soft);if(can)hot(Debug,r);
+        }
+        const auto& o=options();const float cw=(w-x-48-24)/2,row=std::min(46.f,(h-178-20)/9);
+        for(std::size_t i=0;i<o.size()&&i<shown.size();++i){
+            const float ox=x+float(i/9)*(cw+24),oy=178+float(i%9)*row;const int back=OptBack+int(i),next=OptNext+int(i);
+            text(g,o[i].label,RectF(ox,oy,cw-172,row-6),14,Soft);const RectF b(ox+cw-172,oy,172,row-8);box(g,b,6,C(9,15,32),Line);
+            const auto arrow=[&](int id,float ax,wchar_t c){const RectF a(ax,oy,34,row-8);const bool q=can&&(hover==id||focus==id);if(q)box(g,a,6,C(26,42,80));icon(g,c,a,11,can?(q?Gold:Soft):Dim);if(can)hot(id,a);};
+            arrow(back,b.X,0xE76B);arrow(next,b.GetRight()-34,0xE76C);text(g,utf8(shown[i]),RectF(b.X+34,oy,b.Width-68,row-8),14,can?Ink:Dim,FontStyleRegular,StringAlignmentCenter);
+        }
+        if(!note.empty()||playing)text(g,playing?W(L"Close the game to change its options."):note,RectF(x,h-24,w-x-48,20),13,playing?Gold:C(255,164,164));
+    }else if(page==Page::settings){
+        text(g,L"Settings",RectF(x-3,28,500,46),29,Ink,FontStyleBold);
+        const wchar_t* s[]{L"Sly 2 ISO",L"Sly 3 ISO",L"SafeHouse folder",L"Co-op mod folder"};
+        for(int i=0;i<4;++i){const float y=136+float(i)*80;field(g,{x+14,y,w-x-48-14-134,24},s[i]);button(g,BIso2+i,RectF(w-48-108,y-9,108,42),L"Browse",0);}
+        field(g,{x+14,456,250,24},L"Your name (friends see it, up to 16 letters)");
+        text(g,L"You only need the ISO of the game you want to play. The folders are found automatically.",RectF(x,500,w-x-48,50),14,Soft,FontStyleRegular,StringAlignmentNear,StringAlignmentNear,true);
+    }else{
+        text(g,L"Activity log",RectF(x-3,28,500,46),29,Ink,FontStyleBold);box(g,RectF(x,100,w-x-48,h-100-60),8,C(9,15,32),Line);
+    }
 }
-void clear_log(){SetWindowTextW(logbox,L"");logChars=0;}
-void choose(HWND control,bool folder){
-    IFileDialog* dialog=nullptr;
-    auto hr=CoCreateInstance(CLSID_FileOpenDialog,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(&dialog));
-    if(FAILED(hr)||!dialog){set_status(L"Windows file picker could not open.",error_col);return;}
-    DWORD flags{};dialog->GetOptions(&flags);dialog->SetOptions(flags|FOS_FORCEFILESYSTEM|FOS_PATHMUSTEXIST|(folder?FOS_PICKFOLDERS:FOS_FILEMUSTEXIST));
-    if(!folder){COMDLG_FILTERSPEC spec{L"Node.js executable",L"node.exe"};dialog->SetFileTypes(1,&spec);}
-    fs::path start(value(control));if(!folder)start=start.parent_path();
-    IShellItem* item=nullptr;if(dir(start)&&SUCCEEDED(SHCreateItemFromParsingName(start.c_str(),nullptr,IID_PPV_ARGS(&item)))){dialog->SetFolder(item);item->Release();}
-    hr=dialog->Show(hwnd);
-    if(SUCCEEDED(hr)){IShellItem* chosen=nullptr;if(SUCCEEDED(dialog->GetResult(&chosen))&&chosen){PWSTR p=nullptr;if(SUCCEEDED(chosen->GetDisplayName(SIGDN_FILESYSPATH,&p))&&p){SetWindowTextW(control,p);CoTaskMemFree(p);}chosen->Release();}}
-    dialog->Release();
+void redraw(){InvalidateRect(win,nullptr,FALSE);}
+void go(Page p){page=p;note.clear();focus=0;if(p==Page::options)read_options();layout();}
+void choose(Game g){if(busy||g==game)return;game=g;health=0;note.clear();if(page==Page::options)read_options();save();redraw();}
+void set_option(int i,int step){
+    if(busy||i<0||std::size_t(i)>=options().size())return;const auto o=game_options();const auto& x=options()[std::size_t(i)];
+    note=o.set(x,Options::next(x,o.get(x),step))?W():W(L"That option could not be saved. Is the mod's folder writable?");read_options();redraw();
 }
-Settings settings(){Settings c;c.role=role;c.room=value(room);c.address=value(address);c.port=value(port);c.lan=allowLan;c.root=value(root);c.node=value(node);c.install=value(install);c.data=value(data);return c;}
-void post_line(HWND window,W s){
-    auto p=std::make_unique<W>(std::move(s));
-    if(PostMessageW(window,MsgOutput,0,reinterpret_cast<LPARAM>(p.get())))p.release();
+void set_debug(){if(busy)return;const auto o=game_options();note=o.set_debug(!o.debug())?W():W(L"That option could not be saved. Is the mod's folder writable?");read_options();redraw();}
+void log(const W& s){
+    for(wchar_t c:s){if(c==L'\r')continue;if(c==L'\n')logText+=L'\r';logText+=c;}
+    if(logText.size()>120000)logText.erase(0,logText.size()-90000);
+    SetWindowTextW(eLog,logText.c_str());SendMessageW(eLog,EM_SETSEL,WPARAM(logText.size()),LPARAM(logText.size()));SendMessageW(eLog,EM_SCROLLCARET,0,0);
 }
-void start(bool dry){
+struct Done{ProcessResult r;bool dry;W last;bool unpack=false;};
+void run(bool dry){
     if(busy)return;
-    const auto c=settings();PlanResult checked;
-    try{checked=make_plan(c,dry);}catch(...){set_status(L"Invalid or unsupported path.",error_col);return;}
-    clear_log();
-    if(!checked.plan){append(L"SETUP ERROR\r\n"+checked.error+L"\r\n");set_status(checked.error,error_col);return;}
-    auto plan=std::move(*checked.plan);busy=true;state();
-    set_status(dry?L"Checking the installed build and official game files...":L"Opening Sly 2 through the validated launcher...",teal);
-    append(dry?L"DRY RUN — no game or profile will be created.\r\n":L"Starting isolated co-op profile. Keep this launcher open while playing.\r\n");
-    append(L"Mode: "+role_name(c.role)+L"\r\n");
-    if(c.role!=Role::ui)append(L"Room: "+c.room+L" | "+c.address+L":"+c.port+L"\r\n");
-    try{
-        std::thread([plan=std::move(plan),window=hwnd,dry]{
-            auto result=std::make_unique<Result>();result->dry=dry;
-            std::string pending;
-            try{
-                result->p=run_plan(plan,[&](const std::string& chunk){
-                    pending+=chunk;
-                    auto last=pending.find_last_of('\n');
-                    if(last!=std::string::npos){post_line(window,utf8(pending.substr(0,last+1)));pending.erase(0,last+1);}
-                    else if(pending.size()>8192){post_line(window,utf8(pending));pending.clear();}
-                });
-                if(!pending.empty())post_line(window,utf8(pending)+L"\r\n");
-            }catch(...){result->p={false,1,L"Could not run validated child process."};}
-            if(PostMessageW(window,MsgFinished,0,reinterpret_cast<LPARAM>(result.get())))result.release();
-        }).detach();
-    }catch(...){busy=false;state();set_status(L"Could not start worker.",error_col);}
+    Settings s;s.role=page==Page::host?Role::host:page==Page::join?Role::guest:Role::ui;s.room=read_field(eRoom);s.address=read_field(eAddr);s.port=read_field(ePort);s.lan=lan;s.missions=missions;s.internet=internet&&lan&&page==Page::host;s.name=read_field(eName);
+    s.game=game;s.iso=read_field(ePath[iso_field()]);s.root=read_field(ePath[3]);s.install=read_field(ePath[2]);
+    save();busy=true;playing=!dry;health=dry?1:health;note=dry?L"Checking the game files…":L"The game is opening. You can minimise this window.";redraw();
+    std::thread([s,dry,to=win]{
+        auto d=std::make_unique<Done>();d->dry=dry;std::string rest;
+        auto line=[&](std::string t){auto o=std::make_unique<W>(utf8(t)+L"\n");if(t.find_first_not_of(" \r\n")!=std::string::npos)d->last=utf8(t);if(PostMessageW(to,MsgOut,0,LPARAM(o.get())))o.release();};
+        auto stop=[&](const W& e){d->r={false,1,e};if(PostMessageW(to,MsgDone,0,LPARAM(d.get())))d.release();};
+        PlanResult p;try{p=make_plan(s);}catch(...){p.error=L"One of the folders is not valid.";}
+        auto say=[&](const W& t){auto o=std::make_unique<W>(t+L"\n");d->last=t;if(PostMessageW(to,MsgOut,0,LPARAM(o.get())))o.release();};
+        if(p.unpack&&!dry){   // the first time with a game that SafeHouse has not installed
+            PostMessageW(to,MsgUnpack,1,0);say(L"Unpacking your "+W(info(s.game).name)+L" disc. This happens once and takes a few minutes.");
+            const W e=unpack(s,[](const std::string&){});if(!e.empty())return stop(e);
+            say(L"Unpacked.");PostMessageW(to,MsgUnpack,0,0);p=make_plan(s);
+        }
+        if(!p.plan){if(p.unpack){say(p.error);d->unpack=true;d->r={true,0,{}};if(PostMessageW(to,MsgDone,0,LPARAM(d.get())))d.release();return;}return stop(p.error);}
+        for(const auto& t:p.plan->notes)say(t);
+        if(dry){d->r={true,0,{}};if(PostMessageW(to,MsgDone,0,LPARAM(d.get())))d.release();return;}
+        const Profile profile(*p.plan);if(!profile.error().empty())return stop(profile.error());
+        p.plan->folder=profile.path();p.plan->arguments.push_back(L"--user-dir");p.plan->arguments.push_back(profile.path().native());
+        std::ofstream file(profile.path()/L"coop.log",std::ios::binary);file<<"Sly Co-op R21, "<<(s.game==Game::three?"Sly 3":"Sly 2")<<'\n';
+        // The game prints a lot: keep what helps, and never let the window fall behind.
+        auto keep=[&](const std::string& t){
+            if(t.starts_with("[Share] guard "))return;
+            const bool ours=t.starts_with("[Share]")||t.starts_with("[Rescue]")||t.starts_with("[Fight]")||t.starts_with("[Open motor]")||(t.starts_with("[Room] slot")&&t.find("follows")!=std::string::npos);
+            if(ours||t.starts_with("[Native puppet]")||t.starts_with("[Hero]")||t.starts_with("[Room]"))file<<t<<'\n'<<std::flush;
+            if(ours&&t.find("status")==std::string::npos)line(t);
+        };
+        net::Router router;std::unique_ptr<net::Wsa> wsa;
+        if(s.internet){
+            wsa=std::make_unique<net::Wsa>();say(L"Asking your router to let friends in...");const std::string own(s.address.begin(),s.address.end());const unsigned port=*port_number(s.port);router=net::find_router(own);
+            const auto tell=[&](const W& t){say(t);auto o=std::make_unique<W>(t);if(PostMessageW(to,MsgNote,0,LPARAM(o.get())))o.release();};
+            if(router&&router.open(port)){const auto out=router.outside();const bool real=slycoop::guard::reach(out)==slycoop::guard::Reach::internet;
+                tell(real?L"Friends on the internet can join: address "+utf8(out)+L", port "+s.port+L", and your room code.":L"The port is open, but your provider shares one address between homes, so friends outside cannot reach it. A private network app such as Tailscale works.");}
+            else tell(router?L"Your router refused. Open TCP port "+s.port+L" to "+s.address+L" in its settings, or use a private network app such as Tailscale.":L"Your router did not answer. Turn on UPnP there, or open TCP port "+s.port+L" to "+s.address+L" by hand.");
+        }
+        d->r=run_plan(*p.plan,[&](const std::string& c){rest+=c;for(std::size_t i;(i=rest.find('\n'))!=std::string::npos;rest.erase(0,i+1))keep(rest.substr(0,i));});
+        router.close();
+        if(!rest.empty())keep(rest);
+        file<<"Game closed "<<d->r.exit_code<<'\n';
+        if(PostMessageW(to,MsgDone,0,LPARAM(d.get())))d.release();
+    }).detach();
 }
-void paint(){
-    PAINTSTRUCT ps{};HDC dc=BeginPaint(hwnd,&ps);
-    RECT cr{};GetClientRect(hwnd,&cr);const int w=width_logical(),h=height_logical();
-    HDC mem=CreateCompatibleDC(dc);HBITMAP b=CreateCompatibleBitmap(dc,cr.right,cr.bottom);auto old=SelectObject(mem,b);
-    fill(mem,cr,bg);
-    const int x=310,avail=w-x-30;
-    card(mem,R(25,24,49,49),panel2,gold,12);
-    text(mem,L"S",R(25,24,49,49),title,gold,DT_CENTER|DT_VCENTER|DT_SINGLELINE);
-    text(mem,L"SLY CO-OP",R(89,20,400,40),title,ink);
-    text(mem,L"NATIVE MULTIPLAYER HUB  /  WINDOWS",R(90,60,600,24),small,muted);
-    card(mem,R(w-208,30,178,38),panel,teal,15);text(mem,L"R13b  |  SLY 2",R(w-208,30,178,38),bold,teal,DT_CENTER|DT_VCENTER|DT_SINGLELINE);
-    fill(mem,R(26,93,w-52,1),line);
-    text(mem,L"YOUR GAMES",R(26,109,250,24),bold,muted);
-    // Original abstract card decoration, no copied franchise assets.
-    card(mem,R(25,141,266,155),panel,teal,13);
-    fill(mem,R(25,158,4,117),teal);
-    text(mem,L"02",R(213,150,60,48),title,dim,DT_RIGHT|DT_VCENTER|DT_SINGLELINE);
-    text(mem,L"SLY 2",R(42,160,169,32),heading,ink);
-    text(mem,L"Band of Thieves",R(42,197,225,22),normal,muted);
-    text(mem,L"SafeHouse v0.5.469",R(42,223,225,21),small,muted);
-    card(mem,R(42,254,182,26),RGB(20,62,61),RGB(39,112,107),12);
-    text(mem,L"AVAILABLE  /  EXPERIMENTAL",R(42,254,182,26),small,teal,DT_CENTER|DT_VCENTER|DT_SINGLELINE);
-    card(mem,R(25,311,266,150),panel,line,13);
-    text(mem,L"03",R(213,320,60,48),title,dim,DT_RIGHT|DT_VCENTER|DT_SINGLELINE);
-    text(mem,L"SLY 3",R(42,331,169,32),heading,muted);
-    text(mem,L"Honor Among Thieves",R(42,367,225,22),normal,muted);
-    text(mem,L"Co-op coming later",R(42,393,225,21),small,dim);
-    card(mem,R(42,423,164,26),bg,line,12);text(mem,L"NOT AVAILABLE",R(42,423,164,26),small,muted,DT_CENTER|DT_VCENTER|DT_SINGLELINE);
-    card(mem,R(25,478,266,120),panel,line,13);
-    text(mem,L"PLAY TOGETHER",R(42,489,230,24),bold,gold);
-    text(mem,L"F4 opens the room menu. Host and guest need matching versions and room details.",R(42,518,225,63),small,muted,DT_LEFT|DT_WORDBREAK|DT_NOPREFIX);
-    card(mem,R(25,614,266,106),panel,line,13);
-    text(mem,L"PRIVATE NETWORK",R(42,625,230,24),bold,teal);
-    text(mem,L"Localhost by default. LAN requires a trusted private address and explicit opt-in.",R(42,655,225,53),small,muted,DT_LEFT|DT_WORDBREAK|DT_NOPREFIX);
-    card(mem,R(x,112,avail,222),panel,line,13);
-    text(mem,L"01  /  SESSION",R(x+16,122,avail-32,28),heading,ink);
-    const int roomw=std::max(120,(avail-64)*42/100),ipw=std::max(130,(avail-64)*39/100);
-    const COLORREF fc=role==Role::ui?dim:muted;
-    text(mem,L"Room code",R(x+16,221,roomw,22),small,fc);
-    text(mem,L"Host / bind IPv4",R(x+24+roomw,221,ipw,22),small,fc);
-    text(mem,L"Port",R(x+32+roomw+ipw,221,105,22),small,fc);
-    card(mem,R(x,347,avail,187),panel,line,13);
-    text(mem,L"02  /  INSTALLATION",R(x+16,353,avail-32,27),heading,ink);
-    const wchar_t* labels[]{L"Co-op project",L"Node.js",L"SafeHouse root",L"Sly 2 data"};
-    for(int i=0;i<4;i++)text(mem,labels[i],R(x+16,382+i*37,126,29),small,muted);
-    text(mem,L"03  /  PLAY",R(x+16,534,avail-32,18),small,muted);
-    card(mem,R(x,608,avail,std::max(115,h-608-18)),panel,line,13);
-    text(mem,L"Activity & diagnostics",R(x+16,615,avail-32,27),heading,ink);
-    text(mem,status.c_str(),R(x+16,h-39,avail-32,22),small,statusColor,DT_LEFT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
-    BitBlt(dc,0,0,cr.right,cr.bottom,mem,0,0,SRCCOPY);SelectObject(mem,old);DeleteObject(b);DeleteDC(mem);EndPaint(hwnd,&ps);
+void run(bool);
+void pick(int i){
+    IFileOpenDialog* d{};if(FAILED(CoCreateInstance(CLSID_FileOpenDialog,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(&d))))return;
+    DWORD o{};d->GetOptions(&o);d->SetOptions(o|FOS_FORCEFILESYSTEM|(i<2?FOS_FILEMUSTEXIST:FOS_PICKFOLDERS));
+    if(i<2){COMDLG_FILTERSPEC f[]{{L"PlayStation 2 disc image (*.iso)",L"*.iso"}};d->SetFileTypes(1,f);d->SetTitle(i?L"Choose your Sly 3 ISO":L"Choose your Sly 2 ISO");}
+    if(SUCCEEDED(d->Show(win))){IShellItem* s{};if(SUCCEEDED(d->GetResult(&s))){PWSTR p{};if(SUCCEEDED(s->GetDisplayName(SIGDN_FILESYSPATH,&p))){SetWindowTextW(ePath[i],p);CoTaskMemFree(p);health=0;note.clear();save();if(i==iso_field()&&page!=Page::settings)run(true);}s->Release();}}
+    d->Release();
 }
-bool owner_draw(const DRAWITEMSTRUCT& d){
-    if(d.CtlType!=ODT_BUTTON)return false;
-    const auto id=static_cast<int>(d.CtlID);const auto r=d.rcItem;const bool disabled=d.itemState&ODS_DISABLED,down=d.itemState&ODS_SELECTED;
-    COLORREF back=panel2,fore=ink,border=line;
-    bool selected=(id==ModeUi&&role==Role::ui)||(id==ModeHost&&role==Role::host)||(id==ModeGuest&&role==Role::guest);
-    if(selected){back=RGB(23,69,69);fore=teal;border=teal;}
-    if(id==Play){back=gold;fore=bg;border=gold;}
-    if(id==Verify){back=RGB(24,64,65);fore=teal;border=teal;}
-    if(id==Lan){back=panel;fore=allowLan?teal:muted;border=allowLan?teal:line;}
-    if(disabled){back=RGB(23,33,45);fore=dim;border=line;}else if(down){back=RGB(36,78,87);fore=ink;}
-    card(d.hDC,r,back,border,9);
-    W val=value(d.hwndItem);
-    if(id==Lan)val=(allowLan?L"  [ON]   ":L"  [OFF]   ")+W(L"Trusted private LAN  •  explicit opt-in");
-    RECT tr=r;if(id==Lan)tr.left+=S(8);
-    text(d.hDC,val.c_str(),tr,bold,fore,(id==Lan?DT_LEFT:DT_CENTER)|DT_VCENTER|DT_SINGLELINE|DT_NOPREFIX);
-    if((d.itemState&ODS_FOCUS)&&!disabled){RECT f=r;InflateRect(&f,-S(4),-S(4));DrawFocusRect(d.hDC,&f);}
-    return true;
+void find_rooms(){
+    if(seeking)return;seeking=true;redraw();
+    std::thread([to=win]{auto v=std::make_unique<std::vector<net::Found>>(net::rooms());if(PostMessageW(to,MsgRooms,0,LPARAM(v.get())))v.release();}).detach();
 }
-void create_controls(){
-    fonts();editBrush=CreateSolidBrush(RGB(16,26,37));auto s=discover();
-    modes={button(ModeUi,L"In-game F4"),button(ModeHost,L"Host a room"),button(ModeGuest,L"Join a room")};
-    room=edit(Room,s.room);address=edit(Address,s.address);port=edit(Port,s.port);lan=button(Lan,L"Trusted private LAN");
-    root=edit(Root,s.root.native());node=edit(Node,s.node.native());install=edit(Install,s.install.native());data=edit(Data,s.data.native());
-    browse={button(BrowseRoot,L"Browse"),button(BrowseNode,L"Browse"),button(BrowseInstall,L"Browse"),button(BrowseData,L"Browse")};
-    verify=button(Verify,L"Check setup  /  dry run");play=button(Play,L"Launch Sly 2  >");logbox=edit(Log,L"",true);
-    append(L"Select Sly 2 mode. Check setup verifies the current candidate hash and official game installation without launching or creating a profile.\r\n");
-    append(L"No changes to firewall/router or user saves. Sly 3 is not implemented.\r\n");
-    state();layout();
+void take_room(int i){
+    if(i<0||std::size_t(i)>=found.size())return;const auto f=found[std::size_t(i)];choose(f.room.game==3?Game::three:Game::two);lan=true;
+    SetWindowTextW(eAddr,utf8(f.ip).c_str());SetWindowTextW(ePort,std::to_wstring(int(f.room.port)).c_str());note=L"Now type the room code that "+(f.room.name.empty()?W(L"the host"):utf8(f.room.name))+L" gave you.";save();
+    SetFocus(eRoom);SendMessageW(eRoom,EM_SETSEL,0,-1);redraw();
 }
-LRESULT CALLBACK Wnd(HWND w,UINT m,WPARAM wp,LPARAM lp){
-    switch(m){
-    case WM_CREATE:hwnd=w;dpi=int(GetDpiForWindow(w));if(!dpi)dpi=96;create_controls();return 0;
-    case WM_SIZE:if(logbox&&wp!=SIZE_MINIMIZED)layout();return 0;
-    case WM_GETMINMAXINFO:{auto* i=reinterpret_cast<MINMAXINFO*>(lp);i->ptMinTrackSize={S(1010),S(810)};return 0;}
-    case WM_DPICHANGED:{dpi=HIWORD(wp);fonts();const auto r=reinterpret_cast<RECT*>(lp);SetWindowPos(w,nullptr,r->left,r->top,r->right-r->left,r->bottom-r->top,SWP_NOZORDER|SWP_NOACTIVATE);
-        EnumChildWindows(w,[](HWND h,LPARAM)->BOOL{SendMessageW(h,WM_SETFONT,reinterpret_cast<WPARAM>(normal),TRUE);return TRUE;},0);layout();return 0;}
-    case WM_ERASEBKGND:return 1;
-    case WM_PAINT:paint();return 0;
-    case WM_CTLCOLOREDIT:case WM_CTLCOLORSTATIC:{HDC dc=reinterpret_cast<HDC>(wp);SetTextColor(dc,ink);SetBkColor(dc,RGB(16,26,37));return reinterpret_cast<LRESULT>(editBrush);}
-    case WM_DRAWITEM:if(owner_draw(*reinterpret_cast<DRAWITEMSTRUCT*>(lp)))return TRUE;break;
-    case WM_COMMAND:if(HIWORD(wp)==BN_CLICKED&&!busy){
-        switch(LOWORD(wp)){
-        case ModeUi:role=Role::ui;state();return 0;
-        case ModeHost:role=Role::host;state();return 0;
-        case ModeGuest:role=Role::guest;state();return 0;
-        case Lan:allowLan=!allowLan;state();return 0;
-        case BrowseRoot:choose(root,true);return 0;case BrowseNode:choose(node,false);return 0;
-        case BrowseInstall:choose(install,true);return 0;case BrowseData:choose(data,true);return 0;
-        case Verify:start(true);return 0;case Play:start(false);return 0;
-        }}break;
-    case MsgOutput:{std::unique_ptr<W> s(reinterpret_cast<W*>(lp));if(s)append(*s);return 0;}
-    case MsgFinished:{std::unique_ptr<Result> r(reinterpret_cast<Result*>(lp));busy=false;state();
-        if(r){auto& p=r->p;W msg;
-            if(!p.started)msg=L"Could not start Node.js: "+p.error;
-            else if(p.exit_code!=0)msg=L"Launcher exited with status "+std::to_wstring(p.exit_code)+L". See diagnostics.";
-            else if(!p.error.empty())msg=L"Process ended; output warning: "+p.error;
-            else msg=r->dry?L"Setup check passed. Ready to launch Sly 2.":L"Game closed successfully.";
-            append(L"\r\n"+msg+L"\r\n");set_status(msg,p.started&&p.exit_code==0&&p.error.empty()?teal:error_col);
-        }return 0;}
-    case WM_CLOSE:if(busy){MessageBoxW(w,L"The launcher is monitoring a running setup/game process. Minimize this window or close the game first. Nothing will be terminated.",L"Sly Co-op",MB_OK|MB_ICONINFORMATION);ShowWindow(w,SW_MINIMIZE);return 0;}DestroyWindow(w);return 0;
-    case WM_DESTROY:if(editBrush)DeleteObject(editBrush);for(auto f:{normal,small,heading,title,bold})if(f)DeleteObject(f);PostQuitMessage(0);return 0;
+void open_folder(fs::path p){std::error_code e;if(dir(p))ShellExecuteW(win,L"open",p.c_str(),nullptr,nullptr,SW_SHOWNORMAL);else{note=L"No logs yet: they appear after your first game.";redraw();}}
+void copy_code(){
+    const W s=read_field(eRoom);if(!OpenClipboard(win))return;EmptyClipboard();
+    if(HGLOBAL m=GlobalAlloc(GMEM_MOVEABLE,(s.size()+1)*sizeof(wchar_t))){if(void* q=GlobalLock(m)){std::memcpy(q,s.c_str(),(s.size()+1)*sizeof(wchar_t));GlobalUnlock(m);if(!SetClipboardData(CF_UNICODETEXT,m))GlobalFree(m);}else GlobalFree(m);}
+    CloseClipboard();note=L"Code copied.";redraw();
+}
+void act(int id){
+    switch(id){
+    case NavPlay:go(Page::play);break;case NavHost:go(Page::host);break;case NavJoin:go(Page::join);break;case NavOptions:go(Page::options);break;case NavSettings:go(Page::settings);break;case Pick2:choose(Game::two);break;case Pick3:choose(Game::three);break;case Debug:set_debug();break;case NavLog:go(Page::log);break;
+    case Quit:SendMessageW(win,WM_CLOSE,0,0);break;case Play:if(has_iso())run(false);else pick(iso_field());break;case Verify:run(true);break;
+    case OpenGame:open_folder(read_field(ePath[3]));break;case OpenLogs:open_folder(fs::path(read_field(ePath[3]))/L"local"/L"profiles");break;
+    case NewCode:SetWindowTextW(eRoom,new_code().c_str());save();break;case CopyCode:copy_code();break;case Lan:lan=!lan;note.clear();if(page==Page::host){const W a=lan?own_address():L"127.0.0.1";if(!a.empty())SetWindowTextW(eAddr,a.c_str());else note=L"I could not find this PC's network address. Type it in.";}save();redraw();break;
+    case Internet:internet=!internet;note.clear();save();redraw();break;case FindRooms:find_rooms();break;case Room0:case Room1:case Room2:take_room(id-Room0);break;
+    case PickIso:pick(iso_field());break;case Start:missions=!missions;save();redraw();break;
+    case BIso2:case BIso3:case BInstall:case BRoot:pick(id-BIso2);break;
+    default:if(id>=OptNext)set_option(id-OptNext,1);else if(id>=OptBack)set_option(id-OptBack,-1);
     }
-    return DefWindowProcW(w,m,wp,lp);
+}
+int at(LPARAM l){const float x=float(GET_X_LPARAM(l))/scale,y=float(GET_Y_LPARAM(l))/scale;for(auto i=hots.rbegin();i!=hots.rend();++i)if(i->r.Contains(x,y))return i->id;return 0;}
+void fonts(){
+    if(fieldFont)DeleteObject(fieldFont);if(monoFont)DeleteObject(monoFont);
+    fieldFont=CreateFontW(-int(16*scale),0,0,0,FW_NORMAL,0,0,0,DEFAULT_CHARSET,0,0,CLEARTYPE_QUALITY,0,L"Segoe UI");monoFont=CreateFontW(-int(13*scale),0,0,0,FW_NORMAL,0,0,0,DEFAULT_CHARSET,0,0,CLEARTYPE_QUALITY,0,L"Consolas");
+    for(HWND h:{eName,eRoom,eAddr,ePort,ePath[0],ePath[1],ePath[2],ePath[3]})if(h)SendMessageW(h,WM_SETFONT,WPARAM(fieldFont),TRUE);
+    if(eLog)SendMessageW(eLog,WM_SETFONT,WPARAM(monoFont),TRUE);
+}
+HWND edit(int id,const W& v,DWORD style=0){return CreateWindowExW(0,L"EDIT",v.c_str(),WS_CHILD|WS_TABSTOP|ES_AUTOHSCROLL|style,0,0,10,10,win,HMENU(INT_PTR(EditBase+id)),nullptr,nullptr);}
+void step_focus(bool back){   // Tab moves through buttons and fields in the order they appear
+    struct Stop{float y,x;int id;HWND h;};std::vector<Stop> v;for(auto& q:hots)v.push_back({q.r.Y,q.r.X,q.id,nullptr});
+    for(HWND h:{eName,eRoom,eAddr,ePort,ePath[0],ePath[1],ePath[2],ePath[3],eLog})if(IsWindowVisible(h)){RECT r;GetWindowRect(h,&r);POINT p{r.left,r.top};ScreenToClient(win,&p);v.push_back({float(p.y)/scale,float(p.x)/scale,0,h});}
+    if(v.empty())return;std::sort(v.begin(),v.end(),[](auto& a,auto& b){const bool sa=a.x<side,sb=b.x<side;if(sa!=sb)return sb;return std::abs(a.y-b.y)>12?a.y<b.y:a.x<b.x;});
+    const HWND now=GetFocus();int i=-1;for(int k=0;k<int(v.size());++k)if(own_child(now)?v[std::size_t(k)].h==now:focus&&v[std::size_t(k)].id==focus)i=k;
+    const int n=int(v.size());i=i<0?(back?n-1:0):(i+(back?n-1:1))%n;focus=v[std::size_t(i)].id;SetFocus(v[std::size_t(i)].h?v[std::size_t(i)].h:win);if(v[std::size_t(i)].h&&v[std::size_t(i)].h!=eLog)SendMessageW(v[std::size_t(i)].h,EM_SETSEL,0,-1);redraw();
+}
+LRESULT CALLBACK proc(HWND h,UINT m,WPARAM w,LPARAM l){
+    switch(m){
+    case WM_CREATE:{
+        win=h;scale=float(GetDpiForWindow(h))/96;fieldBrush=CreateSolidBrush(RGB(9,15,32));const Settings d=discover();
+        eRoom=edit(0,load(L"room",new_code()));eAddr=edit(1,load(L"address",d.address));ePort=edit(2,load(L"port",d.port),ES_NUMBER);lan=load(L"lan",L"0")==L"1";internet=load(L"internet",L"0")==L"1";missions=load(L"missions",L"0")==L"1";eName=edit(8,load(L"name",L""));SendMessageW(eName,EM_SETLIMITTEXT,16,0);SendMessageW(eRoom,EM_SETLIMITTEXT,25,0);SendMessageW(eAddr,EM_SETLIMITTEXT,15,0);SendMessageW(ePort,EM_SETLIMITTEXT,5,0);
+        game=load(L"game",L"sly2")==L"sly3"?Game::three:Game::two;
+        const fs::path found[]{find_iso(d.root,Game::two),find_iso(d.root,Game::three),d.install,d.root};const wchar_t* k[]{L"iso",L"iso3",L"install",L"root"};
+        // The launcher's own folder always wins, so an unpacked copy never starts another one.
+        for(int i=0;i<4;++i){fs::path p=i==3&&!found[3].empty()?found[3]:fs::path(load(k[i],found[i].native()));std::error_code e;if(!fs::exists(p,e))p=found[i];ePath[i]=edit(3+i,p.native());}
+        eLog=CreateWindowExW(0,L"EDIT",L"",WS_CHILD|WS_VSCROLL|ES_MULTILINE|ES_READONLY|ES_AUTOVSCROLL,0,0,10,10,h,HMENU(INT_PTR(EditBase+9)),nullptr,nullptr);SendMessageW(eLog,EM_SETLIMITTEXT,200000,0);
+        fonts();layout();const BOOL dark=TRUE;if(HMODULE dwm=LoadLibraryW(L"dwmapi.dll"))if(auto f=reinterpret_cast<HRESULT(WINAPI*)(HWND,DWORD,LPCVOID,DWORD)>(reinterpret_cast<void*>(GetProcAddress(dwm,"DwmSetWindowAttribute"))))f(h,20,&dark,sizeof dark);
+        return 0;}
+    case WM_SIZE:layout();return 0;
+    case WM_DPICHANGED:{scale=float(HIWORD(w))/96;fonts();auto* r=reinterpret_cast<RECT*>(l);SetWindowPos(h,nullptr,r->left,r->top,r->right-r->left,r->bottom-r->top,SWP_NOZORDER|SWP_NOACTIVATE);layout();return 0;}
+    case WM_GETMINMAXINFO:{RECT r{0,0,int(1020*scale),int(680*scale)};AdjustWindowRectExForDpi(&r,WS_OVERLAPPEDWINDOW,FALSE,0,UINT(96*scale));reinterpret_cast<MINMAXINFO*>(l)->ptMinTrackSize={r.right-r.left,r.bottom-r.top};return 0;}
+    case WM_ERASEBKGND:return 1;
+    case WM_PAINT:{PAINTSTRUCT ps;HDC dc=BeginPaint(h,&ps);RECT r;GetClientRect(h,&r);if(r.right>0&&r.bottom>0){Bitmap b(r.right,r.bottom,PixelFormat32bppPARGB);{Graphics g(&b);paint(g);}Graphics s(dc);s.DrawImage(&b,0,0,r.right,r.bottom);}EndPaint(h,&ps);return 0;}
+    case WM_CTLCOLOREDIT:case WM_CTLCOLORSTATIC:SetTextColor(HDC(w),RGB(226,233,246));SetBkColor(HDC(w),RGB(9,15,32));return LRESULT(fieldBrush);
+    case WM_COMMAND:if(HIWORD(w)==EN_CHANGE&&LOWORD(w)>=EditBase+3&&LOWORD(w)<EditBase+7)health=0;return 0;
+    case WM_MOUSEMOVE:{const int n=at(l);if(n!=hover){hover=n;redraw();}TRACKMOUSEEVENT t{sizeof t,TME_LEAVE,h,0};TrackMouseEvent(&t);return 0;}
+    case WM_MOUSELEAVE:hover=0;redraw();return 0;
+    case WM_SETCURSOR:if(LOWORD(l)==HTCLIENT&&HWND(w)==h){SetCursor(LoadCursorW(nullptr,hover?IDC_HAND:IDC_ARROW));return TRUE;}break;
+    case WM_LBUTTONDOWN:SetFocus(h);focus=0;down=at(l);SetCapture(h);redraw();return 0;
+    case WM_LBUTTONUP:{ReleaseCapture();const int d=down;down=0;redraw();if(d&&d==at(l))act(d);return 0;}
+    case MsgOut:{std::unique_ptr<W> s(reinterpret_cast<W*>(l));log(*s);return 0;}
+    case MsgRooms:{std::unique_ptr<std::vector<net::Found>> v(reinterpret_cast<std::vector<net::Found>*>(l));found=std::move(*v);seeking=false;sought=true;redraw();return 0;}
+    case MsgNote:{std::unique_ptr<W> s(reinterpret_cast<W*>(l));note=*s;redraw();return 0;}
+    case MsgUnpack:playing=!w;note=w?L"Unpacking your disc. This happens once and takes a few minutes…":L"The game is opening. You can minimise this window.";redraw();return 0;
+    case MsgDone:{std::unique_ptr<Done> d(reinterpret_cast<Done*>(l));busy=playing=false;const bool ok=d->r.started&&!d->r.exit_code;health=ok?(d->unpack?0:2):3;
+        note=d->unpack?d->last:ok?(d->dry?L"Everything checks out. You can play.":L"The game closed normally."):(d->dry?L"The check failed: ":L"The game stopped with an error: ")+(d->r.error.empty()?d->last:d->r.error);
+        log(note+L"\n");redraw();return 0;}
+    case WM_CLOSE:if(playing&&MessageBoxW(h,L"The game is still open. If you close the launcher the game goes on, but its log stops. Close?",L"Sly Co-op",MB_YESNO|MB_ICONQUESTION)!=IDYES)return 0;save();DestroyWindow(h);return 0;
+    case WM_DESTROY:PostQuitMessage(0);return 0;
+    }
+    return DefWindowProcW(h,m,w,l);
 }
 }
-int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,LPWSTR,int show){
-    SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
-    HRESULT com=CoInitializeEx(nullptr,COINIT_APARTMENTTHREADED|COINIT_DISABLE_OLE1DDE);
-    INITCOMMONCONTROLSEX ic{sizeof(ic),ICC_STANDARD_CLASSES};InitCommonControlsEx(&ic);
-    WNDCLASSEXW wc{};wc.cbSize=sizeof(wc);wc.lpfnWndProc=Wnd;wc.hInstance=instance;wc.hCursor=LoadCursorW(nullptr,IDC_ARROW);
-    wc.hIcon=LoadIconW(instance,MAKEINTRESOURCEW(101));if(!wc.hIcon)wc.hIcon=LoadIconW(nullptr,IDI_APPLICATION);wc.hIconSm=wc.hIcon;
-    wc.lpszClassName=L"SlyCoopNativeLauncher";
-    if(!RegisterClassExW(&wc)){if(SUCCEEDED(com))CoUninitialize();return 1;}
-    const UINT sd=GetDpiForSystem();RECT initial{0,0,MulDiv(1080,sd,96),MulDiv(767,sd,96)};
-    AdjustWindowRectExForDpi(&initial,WS_OVERLAPPEDWINDOW,FALSE,0,sd);
-    auto w=CreateWindowExW(0,wc.lpszClassName,L"Sly Co-op  |  Native Launcher",WS_OVERLAPPEDWINDOW|WS_CLIPCHILDREN,CW_USEDEFAULT,CW_USEDEFAULT,
-        initial.right-initial.left,initial.bottom-initial.top,nullptr,nullptr,instance,nullptr);
-    if(!w){if(SUCCEEDED(com))CoUninitialize();return 2;}ShowWindow(w,show);UpdateWindow(w);MSG msg{};
-    while(GetMessageW(&msg,nullptr,0,0)>0){if(!IsDialogMessageW(w,&msg)){TranslateMessage(&msg);DispatchMessageW(&msg);}}
-    if(SUCCEEDED(com))CoUninitialize();return int(msg.wParam);
+int WINAPI wWinMain(HINSTANCE i,HINSTANCE,PWSTR cmd,int show){
+    const W args=cmd;
+    SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);if(FAILED(CoInitializeEx(nullptr,COINIT_APARTMENTTHREADED)))return 1;
+    ULONG_PTR token{};GdiplusStartupInput in;if(GdiplusStartup(&token,&in,nullptr)!=Ok)return 1;
+    WNDCLASSEXW c{};c.cbSize=sizeof c;c.style=CS_HREDRAW|CS_VREDRAW;c.lpfnWndProc=proc;c.hInstance=i;c.hCursor=LoadCursorW(nullptr,IDC_ARROW);c.hIcon=c.hIconSm=LoadIconW(i,MAKEINTRESOURCEW(101));c.lpszClassName=L"SlyCoopLauncher2";RegisterClassExW(&c);
+    const UINT dpi=GetDpiForSystem();RECT r{0,0,MulDiv(1280,int(dpi),96),MulDiv(780,int(dpi),96)};AdjustWindowRectExForDpi(&r,WS_OVERLAPPEDWINDOW,FALSE,0,dpi);
+    HWND h=CreateWindowExW(0,c.lpszClassName,L"Sly Co-op",WS_OVERLAPPEDWINDOW|WS_CLIPCHILDREN,CW_USEDEFAULT,CW_USEDEFAULT,r.right-r.left,r.bottom-r.top,nullptr,nullptr,i,nullptr);
+    if(!h)return 1;if(args.find(L"--page=host")!=W::npos)go(Page::host);if(args.find(L"--page=join")!=W::npos)go(Page::join);if(args.find(L"--game=3")!=W::npos)game=Game::three;if(args.find(L"--page=options")!=W::npos)go(Page::options);if(args.find(L"--page=settings")!=W::npos)go(Page::settings);
+    ShowWindow(h,show);
+    for(MSG m;GetMessageW(&m,nullptr,0,0)>0;){
+        if(m.message==WM_KEYDOWN){
+            if(m.wParam==VK_TAB){step_focus(GetKeyState(VK_SHIFT)<0);continue;}
+            if(m.wParam==VK_RETURN&&own_child(GetFocus())&&GetFocus()!=eLog){if(page==Page::host||page==Page::join)act(Play);continue;}
+            if((m.wParam==VK_RETURN||m.wParam==VK_SPACE)&&focus&&GetFocus()==win){act(focus);continue;}
+        }
+        TranslateMessage(&m);DispatchMessageW(&m);
+    }
+    GdiplusShutdown(token);CoUninitialize();return 0;
 }
-
