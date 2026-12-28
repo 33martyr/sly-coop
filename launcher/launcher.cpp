@@ -36,8 +36,11 @@ void save(){
     put(L"game",info(game).id);const wchar_t* k[]{L"iso",L"iso3",L"install",L"root"};for(int i=0;i<4;++i)put(k[i],read_field(ePath[i]));
 }
 W load(const wchar_t* k,const W& d){W b(4096,0);const DWORD n=GetPrivateProfileStringW(L"launcher",k,d.c_str(),b.data(),4096,config().c_str());b.resize(n);return b.empty()?d:b;}
+bool any_iso();
 int iso_field(){return game==Game::three?1:0;}
-bool has_iso(){return file(read_field(ePath[iso_field()]));}
+bool any_iso(){return file(read_field(ePath[0]))||file(read_field(ePath[1]));}
+// A friend may press Join with either disc: the room says which game it is.
+bool has_iso(){return file(read_field(ePath[iso_field()]))||(page==Page::join&&!manual&&any_iso());}
 Options game_options(){return {read_field(ePath[3]),read_field(ePath[2]),game};}
 // Read again only when the page opens, the game changes or an option is set.
 std::vector<std::string> shown;bool debugOn=false;
@@ -263,8 +266,21 @@ void run(bool dry){
             if(s.role==Role::guest&&host_name(s.address)){const std::string n(s.address.begin(),s.address.end()),ip=net::look_up(n);if(ip.empty())return stop(L"No such address: "+s.address+L". Check the name and your internet connection.");
                 auto o=std::make_unique<W>(s.address+L" is "+utf8(ip)+L"\n");if(PostMessageW(to,MsgOut,0,LPARAM(o.get())))o.release();s.address=utf8(ip);}
         }
-        PlanResult p;try{p=make_plan(s);}catch(...){p.error=L"One of the folders is not valid.";}
         auto say=[&](const W& t){auto o=std::make_unique<W>(t+L"\n");d->last=t;if(PostMessageW(to,MsgOut,0,LPARAM(o.get())))o.release();};
+        const auto show=[&](const W& t){say(t);auto o=std::make_unique<W>(t);if(PostMessageW(to,MsgNote,0,LPARAM(o.get())))o.release();};
+        std::unique_ptr<net::Wsa> sockets;std::unique_ptr<gate::Gate> way;
+        const auto open_way=[&]{sockets=std::make_unique<net::Wsa>();gate::Config c;c.host=s.role==Role::host;c.game=s.game==Game::three?3:2;c.code=std::string(s.room.begin(),s.room.end());c.game_port=*port_number(s.port);return std::make_unique<gate::Gate>(std::move(c));};
+        // A friend finds the room first: it says which game is played, before any disc is looked at or unpacked.
+        if(by_code&&!dry&&s.role==Role::guest){
+            way=open_way();
+            joining=true;show(told(way->status(),false,s.room));gate::State last=gate::State::starting;gate::Status q;const auto start=net::now();
+            for(;;){Sleep(100);q=way->status();if(cancel||q.state==gate::State::linked||q.state==gate::State::refused||q.state==gate::State::failed||net::now()-start>300000)break;if(q.state!=last){last=q.state;show(told(q,false,s.room));}}
+            joining=false;
+            if(q.state==gate::State::refused&&q.why=="game"&&!cancel){PostMessageW(to,MsgOther,q.game,0);d->r={true,0,{}};d->quiet=true;if(PostMessageW(to,MsgDone,0,LPARAM(d.get())))d.release();return;}
+            if(cancel||q.state!=gate::State::linked){d->quiet=true;d->r={true,0,{}};d->last=cancel?W(L"Stopped looking."):q.state==gate::State::refused||q.state==gate::State::failed?told(q,false,s.room):q.board?W(L"Nobody is hosting with that code right now. Check the code, and that your friend pressed Host and play."):W(L"The room was not found, and this PC could not reach the internet service that helps friends meet. Check your connection.");if(PostMessageW(to,MsgDone,0,LPARAM(d.get())))d.release();return;}
+            show(told(q,false,s.room));
+        }
+        PlanResult p;try{p=make_plan(s);}catch(...){p.error=L"One of the folders is not valid.";}
         if(p.unpack&&!dry){   // the first time with a game that SafeHouse has not installed
             PostMessageW(to,MsgUnpack,1,0);say(L"Unpacking your "+W(info(s.game).name)+L" disc. This happens once and takes a few minutes.");
             const W e=unpack(s,[](const std::string&){});if(!e.empty())return stop(e);
@@ -273,20 +289,8 @@ void run(bool dry){
         if(!p.plan){if(p.unpack){say(p.error);d->unpack=true;d->r={true,0,{}};if(PostMessageW(to,MsgDone,0,LPARAM(d.get())))d.release();return;}return stop(p.error);}
         for(const auto& t:p.plan->notes)say(t);
         if(dry){d->r={true,0,{}};if(PostMessageW(to,MsgDone,0,LPARAM(d.get())))d.release();return;}
-        const auto show=[&](const W& t){say(t);auto o=std::make_unique<W>(t);if(PostMessageW(to,MsgNote,0,LPARAM(o.get())))o.release();};
-        std::unique_ptr<net::Wsa> sockets;std::unique_ptr<gate::Gate> way;
-        if(by_code){
-            sockets=std::make_unique<net::Wsa>();gate::Config c;c.host=s.role==Role::host;c.game=s.game==Game::three?3:2;c.code=std::string(s.room.begin(),s.room.end());c.game_port=*port_number(s.port);
-            way=std::make_unique<gate::Gate>(std::move(c));
-            if(s.role==Role::guest){   // first the connection, then the game
-                joining=true;show(told(way->status(),false,s.room));gate::State last=gate::State::starting;gate::Status q;const auto start=net::now();
-                for(;;){Sleep(100);q=way->status();if(cancel||q.state==gate::State::linked||q.state==gate::State::refused||q.state==gate::State::failed||net::now()-start>300000)break;if(q.state!=last){last=q.state;show(told(q,false,s.room));}}
-                joining=false;
-                if(q.state==gate::State::refused&&q.why=="game"&&!cancel){PostMessageW(to,MsgOther,q.game,0);d->r={true,0,{}};d->quiet=true;if(PostMessageW(to,MsgDone,0,LPARAM(d.get())))d.release();return;}
-                if(cancel||q.state!=gate::State::linked){d->quiet=true;d->r={true,0,{}};d->last=cancel?W(L"Stopped looking."):q.state==gate::State::refused||q.state==gate::State::failed?told(q,false,s.room):q.board?W(L"Nobody is hosting with that code right now. Check the code, and that your friend pressed Host and play."):W(L"The room was not found, and this PC could not reach the internet service that helps friends meet. Check your connection.");if(PostMessageW(to,MsgDone,0,LPARAM(d.get())))d.release();return;}
-                show(told(q,false,s.room));p.plan->environment[L"S2COOP_MOTOR_PORT"]=std::to_wstring(way->local_port());
-            }
-        }
+        if(by_code&&s.role==Role::host)way=open_way();
+        if(way&&s.role==Role::guest)p.plan->environment[L"S2COOP_MOTOR_PORT"]=std::to_wstring(way->local_port());
         const Profile profile(*p.plan);if(!profile.error().empty())return stop(profile.error());
         p.plan->folder=profile.path();p.plan->arguments.push_back(L"--user-dir");p.plan->arguments.push_back(profile.path().native());
         std::ofstream file(profile.path()/L"coop.log",std::ios::binary);file<<"Sly Co-op R25, "<<(s.game==Game::three?"Sly 3":"Sly 2")<<'\n';
@@ -410,7 +414,7 @@ LRESULT CALLBACK proc(HWND h,UINT m,WPARAM w,LPARAM l){
         note=d->unpack?d->last:ok?(d->dry?L"Everything checks out. You can play.":L"The game closed normally."):(d->dry?L"The check failed: ":L"The game stopped with an error: ")+(d->r.error.empty()?d->last:d->r.error);
         log(note+L"\n");redraw();return 0;}
     case MsgOther:{const Game g=w==3?Game::three:Game::two;PostMessageW(h,MsgOther+1,0,LPARAM(g));return 0;}
-    case MsgOther+1:{if(busy){PostMessageW(h,MsgOther+1,0,l);Sleep(10);return 0;}choose(Game(l));note=L"That room plays "+W(info(game).name)+L", so I switched to it.";if(has_iso())run(false);else{note+=L" Choose your ISO to go on.";redraw();}return 0;}
+    case MsgOther+1:{if(busy){PostMessageW(h,MsgOther+1,0,l);Sleep(10);return 0;}choose(Game(l));note=L"That room plays "+W(info(game).name)+L", so I switched to it.";if(file(read_field(ePath[iso_field()])))run(false);else{note+=L" Choose your ISO to go on.";redraw();}return 0;}
     case WM_APP+20:act(Play);return 0;
     case WM_CLOSE:if(playing&&!joining&&MessageBoxW(h,L"The game is still open. This launcher holds the connection to your friends: if you close it, they lose you. Close?",L"Sly Co-op",MB_YESNO|MB_ICONQUESTION)!=IDYES)return 0;save();DestroyWindow(h);return 0;
     case WM_DESTROY:PostQuitMessage(0);return 0;
