@@ -4,4 +4,3 @@
 - **Libraries inside SafeHouse** (GLFW, SDL, FAudio, Dear ImGui, GLM and others): their licences come with every release, in its `licenses` folder.
 - **[Bandwidth of Thieves](https://github.com/Jedebiah/Sly-2-Bandwidth-of-Thieves-Multiplayer-Mod)** by Jedebiah: the Sly 2 multiplayer mod whose features inspired this one. None of its code, art, music or online service is used.
 - **Sucker Punch Productions and Sony Interactive Entertainment**: the Sly Cooper games.
-- **Sly Co-op**: 33martyr, written with the help of Claude.

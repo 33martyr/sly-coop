@@ -45,7 +45,7 @@ It adds co-op to [SafeHouse](https://github.com/FridiNaTor1/SafeHouse). **You ne
 
 ## Credits
 
-Sly Co-op runs on **[SafeHouse](https://github.com/FridiNaTor1/SafeHouse)**, the PC versions of Sly 2 and Sly 3 by FridiNaTor1 and contributors. Without their work this mod would not exist.
+This mod runs on **[SafeHouse](https://github.com/FridiNaTor1/SafeHouse)**, the PC versions of Sly 2 and Sly 3 by FridiNaTor1 and contributors. Without their work this mod would not exist.
 
 The features are modelled on **[Bandwidth of Thieves](https://github.com/Jedebiah/Sly-2-Bandwidth-of-Thieves-Multiplayer-Mod)** by Jedebiah, the original Sly 2 multiplayer mod. The code and art here are our own.
 
