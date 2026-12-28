@@ -1,0 +1,19 @@
+# R8 visual overlap diagnosis and regression
+
+The user's real R7 manual test reported a second Sly appearing directly on either local protagonist when the other player moved. The delivered R7 overlay correctly addresses the opposite peer by the motor socket's self ID and constructs its own world-space scene entry matrices; however, both native games and the host's guest capsule can start on the same Paris default spawn. The prior real R7 pair's root positions were effectively coincident. The targeted independent-input R7 reproduction confirmed native local positions approx (-2502,-3540,537) on both, initial horizontal separation only 0.36 game units. At frame 300 independently driven native characters were at different positions: host (-2377,-3994,538), guest (-2216,-3304,544), host's guest authority representation (-2186,-3272,546), guest's host representation (-2377,-3994,538). This detects both initial spawn overlap and guest-native vs authority simulation divergence, rather than a second engine player created by the renderer.
+
+An additional configuration issue is confirmed in the actual R7 isolated profiles. Stock native controller input can poll gamepads while the window has no focus, and both test profiles had `[Controls] Ignore Controller When Unfocused = Off`. A single physical controller on one PC can therefore drive both game instances. Input isolation must change only the new mod profiles/opt-in local runtime, not the installed user's original game configuration. Stock per-window keyboard behavior differs.
+
+## Narrow defensive visual patch
+
+`stage_r8_visual.py` pins the exact delivered R7 hashes and writes three original files into a separate directory. It requires the motor Runtime's new `render_self()` API, which determines the receiver's own identity from the **same motor authority socket**. The second boundary rejects self IDs, duplicate IDs, invalid IDs and malformed poses before rendering/HUD. The visual stage additionally discards a cached scene part only when its index/pointer is no longer the current local rig. It does **not** artificially separate, suppress or fade legitimate nearby or coincident players.
+
+The existing render-only representation still owns separate per-peer group transforms / skeletal matrices and never creates, selects or controls another native player object. The receiver's own native Sly stays its normal local protagonist.
+
+## Optional quantitative audit
+
+Use `S2COOP_AVATAR_AUDIT=1` solely in isolated diagnostic runs. At most twice a second and immediately at a motion change, the renderer builds a reference with exactly the same chosen local asset and native clip phase / yaw, but reference root at the receiver's current native position. It verifies every rigid and skin matrix equals the matching reference matrix transformed by the actual authority destination-minus-local-world translation. This catches local-root copies independent of the mesh's visible shape or camera. Logs include local identity, actual receiver native position, remote authority target, planar distance, group/skin counts, max matrix error and mismatch count.
+
+`test_placement_audit.cpp` built and passed against the tagged headers on Windows. The synthetic test contrasts distinct actual/remote roots, deliberately corrupts one palette matrix to point at the local root (audit catches it), and confirms two legitimately coincident positions are not modified.
+
+R8 native acceptance still requires (1) truly distinct validated spawn placement, (2) guest's actual native control root and host's authority representation agreeing, (3) both views' actor identity and matrix-translation audit, and (4) independent actual visual inspection in both views. The controller/motor team is handling actual distinct spawn and native guest alignment, not a cosmetic visual shift.

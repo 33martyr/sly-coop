@@ -1,0 +1,26 @@
+# What this project does (and does not) reproduce
+
+This is a new C++ implementation of selected co-op behavior, not the source of Bandwidth of Thieves and not a drop-in replacement. The first useful milestone is **two independent processes agreeing on who is in a room, where they are and who collected an item**. Seeing another player inside Sly 2 is a separate milestone. See [validation](validation.md) for what counts as evidence.
+
+## Source and release identity
+
+- The [author's public README](https://github.com/Jedebiah/Sly-2-Bandwidth-of-Thieves-Multiplayer-Mod) describes gameplay, requirements and release downloads. The supplied archive has the same SHA-256 as [the author's v2.20 release asset](https://github.com/Jedebiah/Sly-2-Bandwidth-of-Thieves-Multiplayer-Mod/releases/expanded_assets/v2.20): `7cd1350f25be86c2f39746a9309f77ba26df9cd5f3718f424d769a0802092150`. This identifies the file; it does not certify its safety.
+- The ZIP contains an installer and a text README. An archive listing of the installer found 530 files, including 29 DLLs, three EXEs, 312 PNGs, 104 `.cmesh` files, 11 WAVs and five MP3s. The only two C/C++ headers were in third-party notices. No mod C++ project was identified. The installer wasn't run for this inventory and none of these payloads belong in this repository.
+- The author's [v2.20 Git tree](https://api.github.com/repos/Jedebiah/Sly-2-Bandwidth-of-Thieves-Multiplayer-Mod/git/trees/a6178ee?recursive=1) contains only `README.md`. The two GitHub-generated “Source code” archives snapshot that tree, not the private implementation. No license for reusing the mod code or media was found in the author's public repository.
+- The [current public setup guide](https://github.com/Jedebiah/Sly-2-Bandwidth-of-Thieves-Multiplayer-Mod#requirements) narrows the original mod to a user's own NTSC-U disc dump and requires reaching Episode 1. Older instructions in the bundle mention other regions. Do not promise those regions. [SafeHouse v0.1.94](https://github.com/FridiNaTor1/SafeHouse/releases/tag/v0.1.94) is an upstream reference, **not** evidence this project works in that version. No game files are needed for the standalone demo.
+
+## Feature matrix
+
+The original column summarizes *author-reported behavior*. The other columns describe this project's independent boundary and what must be shown before claiming parity. A state model is not a game feature until the game consumes it.
+
+| Behavior | Original mod describes | Independent scope and acceptance |
+|---|---|---|
+| Join and leave | Public or password-listed rooms, up to eight total; direct connections or Epic relays. | **Standalone:** direct TCP to an address and port, with a matching room code; one host plus seven guests. Test code mismatch, full room and slot reuse. **Not supplied:** public browser, relays, NAT traversal or compatibility with original players. |
+| Players and guards | Visible peers, actions and guards share a world. | **State core:** host publishes pose, facing, opaque animation ID and guard state; guests send controls. Accepted poses in a console do not imply rendered heroes, guard AI, collisions or animation retargeting. |
+| Collectibles and inventory | Claimed world coins disappear for everyone; money and gadgets are personal. | **State core:** ordinary pickup IDs can be claimed once per world, credited to one player; late joiners get the collected state. No shops, prices, gadgets or save inventory are reproduced. |
+| Missions and saves | Guests follow host progress; jobs start/end together; guests can keep their character across transitions. | **State core:** share world, mission ID and outcome. **Game adapter required:** mission scripts, cutscenes, character selection, loading, save isolation and restart. Never treat a mission ID as a tested campaign. |
+| Down, revive, spectate | In jobs: 15 seconds to be revived, three seconds of uninterrupted help nearby, half health on success; a wipe restarts the job. | **State core:** model the life states and timing. **Game adapter required:** prompts, camera, cutscene behavior, checkpoint reload and normal free-roam respawn. See boundary cases in validation. |
+| Builder, PvP, customization | Object placement, teleporters, clothing, optional player combat and media props. | **Deferred:** generic object state isn't an editor, hit system, shop or garment. Any future implementation needs original/licensed visuals, audio and content. |
+| Update and privileged services | Original menus, updates, event currency and account-linked cosmetics. | **Excluded:** no original updater, backend, credentials, developer actions or entitlement mechanism. The new room code gates entry; it does not establish identity or encrypt traffic. |
+
+**Release rule:** publish only the independently authored source, original docs, tests and files with reviewed licenses. Do not commit the installer, its DLLs, game dumps, copied documentation, meshes, rendered characters, songs, audio, patch data, save files, credentials or remotely hosted assets. A free public download or a license notice for one dependency does not establish rights to the bundle. This project is unofficial; link users to the original author and upstream instead of mirroring their files.

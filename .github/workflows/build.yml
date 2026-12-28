@@ -1,0 +1,77 @@
+name: Build and test
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - name: Fetch source
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Configure C++20 standalone build with tests
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON -DSLYCOOP_REQUIRE_ALL_TESTS=ON
+      - name: Compile
+        run: cmake --build build --config Release --parallel 2
+      - name: Test
+        run: ctest --test-dir build -C Release --output-on-failure --no-tests=error
+      - name: Upload Windows standalone build
+        if: runner.os == 'Windows'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: sly2-open-coop-standalone-windows
+          path: build/Release/sly2-open-coop.exe
+          if-no-files-found: error
+      - name: Upload Linux standalone build
+        if: runner.os == 'Linux'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: sly2-open-coop-standalone-linux
+          path: build/sly2-open-coop
+          if-no-files-found: error
+  release:
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    needs: verify
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    timeout-minutes: 15
+    steps:
+      - name: Fetch tagged source
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Build and test release
+        run: |
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON -DSLYCOOP_REQUIRE_ALL_TESTS=ON
+          cmake --build build --config Release --parallel 2
+          ctest --test-dir build -C Release --output-on-failure --no-tests=error
+      - name: Package independent build and sources
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Path release | Out-Null
+          Copy-Item build/Release/sly2-open-coop.exe release/
+          Copy-Item LICENSE release/
+          Copy-Item docs/release-r13b.md release/README.md
+          Compress-Archive -LiteralPath release/sly2-open-coop.exe,release/LICENSE,release/README.md -DestinationPath sly2-open-coop-standalone-win-x64.zip
+          git archive --format=zip --prefix=sly-coop/ --output=sly-coop-source.zip HEAD
+          $files = @('sly2-open-coop-standalone-win-x64.zip','sly-coop-source.zip')
+          $files | ForEach-Object { "$((Get-FileHash -LiteralPath $_ -Algorithm SHA256).Hash.ToLowerInvariant())  $_" } | Set-Content SHA256SUMS.txt -Encoding ascii
+      - name: Publish prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: pwsh
+        run: |
+          gh release create $env:GITHUB_REF_NAME sly2-open-coop-standalone-win-x64.zip sly-coop-source.zip SHA256SUMS.txt --repo $env:GITHUB_REPOSITORY --verify-tag --prerelease --title "Sly 2 Open Co-op $env:GITHUB_REF_NAME (experimental source)" --notes-file docs/release-r13b.md
+

@@ -1,0 +1,7 @@
+cmake_minimum_required(VERSION 3.20)
+project(open_sly_puppet_contact LANGUAGES CXX)
+enable_testing()
+add_executable(puppet_contact_checks tests.cpp)
+target_compile_features(puppet_contact_checks PRIVATE cxx_std_20)
+target_include_directories(puppet_contact_checks PRIVATE ../session-bus-v05469 ../native-puppet-v05469 ../shared-world-v05469)
+add_test(NAME shared_world_puppet_contact COMMAND puppet_contact_checks)

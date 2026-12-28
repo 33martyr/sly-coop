@@ -1,0 +1,109 @@
+#!/usr/bin/env node
+// Real Windows candidate smoke: isolated loopback channels, private profiles, no recording.
+// Do not use during normal play. Does not read/write the original save profile.
+import fs from 'node:fs';
+import path from 'node:path';
+import net from 'node:net';
+import {spawn,execFileSync} from 'node:child_process';
+import {randomBytes,createHash} from 'node:crypto';
+const sleep=t=>new Promise(r=>setTimeout(r,t));
+const sha=p=>createHash('sha256').update(fs.readFileSync(p)).digest('hex');
+const dir=p=>{const r=fs.realpathSync(p);if(!fs.statSync(r).isDirectory())throw Error('Missing directory');return r;};
+const inside=(p,c)=>{const r=path.relative(p,c);return r===''||(!path.isAbsolute(r)&&r!=='..'&&!r.startsWith('..'+path.sep));};
+function processes(){
+ const rows=execFileSync('tasklist.exe',['/FI','IMAGENAME eq Sly2-Release.exe','/FO','CSV','/NH'],{encoding:'utf8',windowsHide:true});
+ return [...rows.matchAll(/"Sly2-Release\.exe","(\d+)"/gi)].map(m=>Number(m[1]));
+}
+function checkIdle(owned=[]){const others=processes().filter(p=>!owned.includes(p));if(others.length)throw Error('A separate Sly 2 process is active; not launching another test.');}
+async function ports(){
+ const sockets=[];
+ try {for(let i=0;i<4;i++){const s=net.createServer();await new Promise((ok,no)=>{s.once('error',no);s.listen(0,'127.0.0.1',ok)});sockets.push(s);}
+ return sockets.map(s=>s.address().port);}
+ finally{for(const s of sockets)await new Promise(ok=>s.close(ok));}
+}
+async function main(){
+ const [exeIn,binIn,dataIn,outIn,mode,mapState='start']=process.argv.slice(2);
+ if(process.platform!=='win32'||![7,8].includes(process.argv.length)||!['headless','opengl'].includes(mode)||!['start','complete'].includes(mapState))throw Error('Usage: node smoke-combined.mjs CANDIDATE_EXE SAFEHOUSE_BIN GAME_DATA NEW_CANDIDATE_LOGDIR headless|opengl [start|complete]');
+ const exe=fs.realpathSync(exeIn),bin=dir(binIn),data=dir(dataIn),out=path.resolve(outIn);
+ if(inside(path.dirname(bin),out)||inside(data,out)||!inside(path.dirname(exe),out)||fs.existsSync(out))throw Error('Use fresh log/profile directory inside candidate workspace, outside installed game.');
+ if(!fs.existsSync(path.join(data,'Worlds'))||sha(exe)===sha(path.join(bin,'Sly2-Release.exe')))throw Error('Missing data or original executable supplied.');
+ checkIdle();
+ const [presence,world,mission,motor]=await ports();
+ const room='merge-'+randomBytes(6).toString('hex');
+ const clean=Object.fromEntries(Object.entries(process.env).filter(([k])=>!/^S2COOP_|^SLY2N_/i.test(k)));
+ const common={...clean,PATH:bin+';'+(clean.PATH||''),SDL_AUDIODRIVER:'dummy',
+  SLY2N_HIDDENWINDOW:'1',SLY2N_JOYLOCKPRINT:'1',SLY2N_PAUSEPRINT:'1',S2COOP_ROOM:room,S2COOP_ADDRESS:'127.0.0.1',S2COOP_PORT:String(presence),
+  S2COOP_WORLD_SYNC:'1',S2COOP_WORLD_PORT:String(world),S2COOP_WORLD_TRACE:'1',
+  S2COOP_MISSION:'1',S2COOP_MPORT:String(mission),S2COOP_MOTOR_PORT:String(motor),S2COOP_MOTOR_TRACE:'1',S2COOP_AVATAR:'1'
+ };
+ if(mode==='headless')common.SLY2N_REALTIME='1';
+ fs.mkdirSync(out,{recursive:false});
+ const procs={},fds=[],launchErrs=[];
+ const frames=mode==='opengl'?{host:720,guest:600}:{host:1200,guest:1050};
+ const read=(r,x)=>{try{return fs.readFileSync(path.join(out,r+'.'+x),'utf8')}catch{return ''}};
+ function launch(role){
+  checkIdle(Object.values(procs).map(p=>p.pid));
+  const profile=path.join(out,role+'-profile');fs.mkdirSync(profile);
+  const a=['--data-dir',data,'--user-dir',profile,'--world','2','--map-state',mapState,'--renderer','opengl','--fixed-dt','--frames',String(frames[role])];
+  if(mode==='headless')a.push('--headless');
+  else a.push('--size','960x540');
+  if(role==='guest')a.push('--press','LX=255@180+100,CROSS@320+6,LY=255@450+100');
+  const stdout=fs.openSync(path.join(out,role+'.out'),'wx'),stderr=fs.openSync(path.join(out,role+'.err'),'wx');fds.push(stdout,stderr);
+  const child=spawn(exe,a,{cwd:out,env:{...common,S2COOP_ROLE:role},windowsHide:true,stdio:['ignore',stdout,stderr]});
+  child.on('error',e=>launchErrs.push(e.message));procs[role]=child;
+ }
+ const deadline=Date.now()+100000;
+ let problem=null;
+ try{
+  launch('host');
+  while(!read('host','err').includes('Listening on 127.0.0.1:'+presence)){
+    if(procs.host.exitCode!==null||launchErrs.length)throw Error('Host did not start');
+    if(Date.now()>deadline)throw Error('Host listen timed out');
+    await sleep(50);
+  }
+  launch('guest');
+  while(Object.values(procs).some(p=>p.exitCode===null&&p.signalCode===null)){
+    if(launchErrs.length||Date.now()>deadline)throw Error('Pair aborted/timed out');
+    await sleep(150);
+  }
+ }catch(e){problem=e.message}
+ finally{
+  for(const p of Object.values(procs))if(p.exitCode===null&&p.signalCode===null){p.kill();await new Promise(r=>p.once('close',r));}
+  for(const fd of fds)fs.closeSync(fd);
+ }
+ const result={mode,mapState,hash:sha(exe),ports:{presence,world,mission,motor},problem,roles:{}};
+ for(const role of ['host','guest']){
+  const stdout=read(role,'out'),err=read(role,'err');
+  const poses=[...err.matchAll(/\[Avatar stage\] peer=(\d+) world=(\d+) parts=(\d+) palettes=(\d+) target=\(([^)]+)\)/g)].map(m=>({peer:+m[1],parts:+m[3],palettes:+m[4],pos:m[5]}));
+  const draws=[...err.matchAll(/\[Avatar renderer\] accepted groups=(\d+) skinned=(\d+)/g)].map(m=>[+m[1],+m[2]]);
+  const hostBodies=[...err.matchAll(/\[Open motor\] host slot=(\d+) tick=(\d+) ack=(\d+) foot=\(([^)]+)\) grounded=(\d+) motion=(\d+)/g)].map(m=>({slot:+m[1],tick:+m[2],ack:+m[3],foot:m[4],grounded:+m[5],motion:+m[6]}));
+  const guestAcks=[...err.matchAll(/\[Open motor\] guest slot=(\d+) tick=(\d+) ack=(\d+) pose=\(([^)]+)\) cmd=\(([^)]+)\)/g)].map(m=>({slot:+m[1],tick:+m[2],ack:+m[3],pose:m[4],cmd:m[5]}));
+  result.roles[role]={
+   exit:procs[role]?.exitCode??null,complete:new RegExp('^'+frames[role]+' frames:','m').test(stdout),
+   worldLoaded:/^world 2:/m.test(stdout),presenceReady:err.includes('[Open presence] Ready'),
+   clueSetup:err.includes('[Coop clues] '+role+' 127.0.0.1:'+world),
+   clueJoined:role==='guest'?err.includes('Ligado ao anfitriao.'):null,
+   clueNativeSnapshot:role==='host'?/\[Coop clues\] host world=2 bottles=/.test(err):null,
+   missionSetup:err.includes('[Mission SCM1] enabled:'),missionJoined:role==='guest'?err.includes('guest joined mission channel'):null,
+   motorSetup:err.includes('[Open motor] '+role+' on 127.0.0.1:'+motor),
+   nativeMotorWorld:/\[Open motor\] entered native world=2 serial=/.test(err),
+   hostBodies,guestAcks,opengl:/^OpenGL:/m.test(stdout),poses,draws
+  };
+ }
+ const h=result.roles.host,g=result.roles.guest;
+ result.checks={
+  exits:h.exit===0&&g.exit===0&&h.complete&&g.complete&&h.worldLoaded&&g.worldLoaded,
+  presence:h.presenceReady&&g.presenceReady,
+  world:h.clueSetup&&g.clueSetup&&g.clueJoined&&h.clueNativeSnapshot,
+  missionChannel:h.missionSetup&&g.missionSetup&&g.missionJoined,
+  motorChannel:h.motorSetup&&g.motorSetup&&h.nativeMotorWorld&&g.nativeMotorWorld,
+  motorPose:h.hostBodies.some(x=>x.ack>0)&&g.guestAcks.some(x=>x.ack>0),
+  motorMotion:new Set(h.hostBodies.map(x=>x.foot)).size>1,
+  render:mode==='headless'?null:h.opengl&&g.opengl&&[h,g].every(r=>r.poses.some(p=>p.palettes>0)&&r.draws.some(x=>x[1]>0))
+ };
+ result.passed=!problem&&Object.values(result.checks).filter(v=>v!==null).every(Boolean);
+ fs.writeFileSync(path.join(out,'result.json'),JSON.stringify(result,null,2)+'\n');
+ console.log(JSON.stringify({mode:result.mode,hash:result.hash,checks:result.checks,problem,passed:result.passed}));
+ if(!result.passed)process.exitCode=1;
+}
+main().catch(e=>{console.error(e.message);process.exitCode=1});

@@ -1,0 +1,621 @@
+#pragma once
+// Explicit neutral native ALO/skin/pose experiment for the pinned SafeHouse 0.5.469 source.
+// This is NOT a native PO/SLY controller and does not apply gameplay scripts, actor slots or remote damage.
+#include "peer_lifecycle.hpp"
+#include "skin.hpp"
+#include "native_pose_math.hpp"
+#include "brx.h"
+#include "activate.h"
+#include "alo.h"
+#include "bone.h"
+#include "po.h"
+#include "so.h"
+#include "sw.h"
+#include "transition.h"
+#include "physworld.h"
+#include "joy.h"
+#include <array>
+#include <span>
+#include <unordered_map>
+#include <unordered_set>
+#include <memory>
+#include <vector>
+#include <algorithm>
+#include <stdexcept>
+#include <cstdio>
+
+namespace slycoop::puppet05469 {
+using avatar05469::Root;
+using avatar05469::RigKey;
+using avatar05469::Hero;
+using avatar05469::SkinFrame;
+namespace detail {
+using avatar05469::detail::basis;
+using avatar05469::detail::finite4x4;
+using avatar05469::detail::finite3;
+inline bool under(const LO* part,const LO* root) {
+    for(unsigned n=0;part&&n<128;++n,part=part->paloParent) if(part==root)return true;
+    return false;
+}
+inline Root root_of(ALO* a,double yaw) {return {PosLoWorld(a),float(yaw)};}
+}
+struct SourcePart {
+    ALO* local{};
+    const SCENEGLOBSET* scene{}; // call-duration only; caller owns scene
+};
+struct RelativePose {
+    // Read-only locally evaluated rig transform, relative to the source root.
+    // Called on the game thread only, no script/controller application and no network pointers.
+    void* ctx{};
+    bool (*sample)(void*,const XF&,glm::mat4& out){};
+};
+struct PeerHandle {
+    Identity id{};
+    std::uint32_t world{},native_serial{};
+    OID root_oid=-1;
+    const ALO* local_native_root{}; // native process only, NEVER serialize or transmit
+    const PADCTL* detached_controller{};
+    std::uint64_t pose_sequence{},host_tick{};
+    bool visual_ready{},native_contact_candidate{},solid_contact_verified{};
+};
+class NativePuppet {
+    static constexpr std::size_t max_parts=24,max_joints=2048,max_groups=512,max_bones=8192;
+    struct Joint {
+        const XF* source{};
+        const ALO* source_owner{};
+        std::size_t source_index{};
+        XF* own{};
+    };
+    struct Part {
+        ALO* source{};
+        ALO* own{};
+        std::shared_ptr<GLOBSET> geometry;
+        std::vector<const XF*> group_owner;
+        std::vector<std::vector<GLOBBONEBIND>> binds;
+        std::vector<bool> complete_skin;
+        std::vector<const XF*> source_records;
+        mutable std::vector<std::uint8_t> last_visible;
+    };
+    SW* world_{};
+    std::uint32_t serial_{};
+    ALO* source_root_{};
+    ALO* root_{};
+    XF* anchor_{};
+    std::vector<Part> parts_;
+    std::vector<Joint> joints_;
+    std::unordered_map<const XF*,XF*> map_;
+    std::array<XF*,3> contact_xf_{};
+    std::unique_ptr<PADCTL> pad_;
+    ControlState input_;
+    std::optional<Scope> scope_;
+    Identity id_{};
+    RootSample root_pose_{};
+    bool built_{},active_{},ready_{},contact_candidate_{},failed_{};
+    unsigned missing_groups_{};
+    bool valid_world(SW* sw) const {
+        return sw && sw==world_ && serial_==sw->serial && serial_!=0;
+    }
+    XF* lookup(const XF* src) const {
+        if(auto it=map_.find(src);it!=map_.end()) return it->second;
+        return nullptr;
+    }
+    static bool source_valid(const XF* record,const ALO* root) {
+        return record && record->palo && detail::under(record->palo,root);
+    }
+    ALO* create_neutral(ALO* parent,LocalIds& ids) {
+        if(!world_) return nullptr;
+        const auto id=ids.allocate([&](OID oid){
+            for(const auto& p:world_->aploAll)
+                if(p && (p->oid==oid||p->oidInstance==oid))return true;
+            return false;
+        });
+        if(!id)return nullptr;
+        // A neutral transform/geometry object, not PO/STEP/ACTOR/SLY. No splice frame.
+        // PloCloneLo/PloPcCloneIntoWorld would copy gameplay/script data and are intentionally not used.
+        LO* object=PloNew(0x30,world_,parent,*id,-1);
+        auto* a=dynamic_cast<ALO*>(object);
+        if(!a || a->Cid()!=0x30)return nullptr;
+        SetLoSt(world_,a,2);
+        RemoveLo(world_,a);
+        return a;
+    }
+    XF* add_record(ALO* own,const XF* src=nullptr) {
+        auto n=std::make_unique<XF>();
+        n->palo=own;
+        if(src) {n->kind=src->kind;n->tag=src->tag;n->lo=src->lo;n->hi=src->hi;}
+        // No pctrlFirst, pg, pdgScale, pvA8, jobs, impulse, inherited script or actuator.
+        n->mode=0;n->state=0;
+        XF* p=n.get();own->axf.push_back(std::move(n));
+        return p;
+    }
+    bool add_joint_only(const XF* src,ALO* own) {
+        if(!source_valid(src,source_root_)||!own)return false;
+        if(map_.count(src))return true;
+        if(joints_.size()>=max_joints)return false;
+        const auto* owner=src->palo;
+        const auto at=std::find_if(owner->axf.begin(),owner->axf.end(),[&](const auto& x){return x.get()==src;});
+        if(at==owner->axf.end())return false;
+        XF* x=add_record(own,src);
+        map_.emplace(src,x);joints_.push_back({src,owner,std::size_t(at-owner->axf.begin()),x});
+        return true;
+    }
+    bool gather_joint(const XF* src,ALO* own,std::size_t depth=0) {
+        if(!source_valid(src,source_root_)||!own||depth>=128)return false;
+        if(map_.count(src))return true;
+        if(!add_joint_only(src,own))return false;
+        if(source_valid(src->pxfRef,source_root_)&&!map_.count(src->pxfRef))
+            if(!gather_joint(src->pxfRef,root_,depth+1))return false;
+        if(source_valid(src->pxfOrigin,source_root_)&&!map_.count(src->pxfOrigin))
+            if(!gather_joint(src->pxfOrigin,root_,depth+1))return false;
+        return true;
+    }
+    bool acyclic_parent(const XF* src) const {
+        std::unordered_set<const XF*> visited;
+        for(auto* p=src;p&&map_.count(p);p=p->pxfRef)
+            if(!visited.insert(p).second||visited.size()>=128)return false;
+        return true;
+    }
+    void reset_control() {
+        input_.reset(id_);
+        if(pad_) {
+            pad_->nControl=-1;pad_->plo=root_;
+            pad_->grfbtn=pad_->grfbtnPrev=0;
+            pad_->x=pad_->y=pad_->x2=pad_->y2=pad_->uJoy=pad_->uJoy2=pad_->radJoy=pad_->radJoy2=0;
+            pad_->uJoyDecay=pad_->uJoyDecay2=0;
+            for(float& t:pad_->atPressed)t=-std::numeric_limits<float>::max();
+            for(float& t:pad_->atStick)t=-std::numeric_limits<float>::max();
+        }
+    }
+    void update_detached_pad() {
+        if(!pad_)return;
+        const auto c=input_.current();
+        pad_->x=float(c.x)/127.0f;pad_->y=float(c.y)/127.0f;
+        pad_->uJoy=std::min(1.0f,std::hypot(pad_->x,pad_->y));
+        pad_->radJoy=(pad_->uJoy>0.0f)?std::atan2(pad_->y,pad_->x):pad_->radJoy;
+        pad_->grfbtnPrev=pad_->grfbtn;pad_->grfbtn=0;
+        if(c.held&jump)pad_->grfbtn|=GrfbtnPs2FromLibpad(BTN_Cross);
+        if(c.held&sprint)pad_->grfbtn|=GrfbtnPs2FromLibpad(BTN_R1);
+        if(c.held&attack)pad_->grfbtn|=GrfbtnPs2FromLibpad(BTN_Square);
+        // No UpdatePadctl, no EnablePo, no global player or global JOY read. Consume input through own queue.
+    }
+    bool source_still_valid(SW* sw,std::span<const SourcePart> source,const char** err=nullptr) const {
+        auto fail=[&](const char* r){if(err)*err=r;return false;};
+        if(!valid_world(sw)||!built_||failed_||!source_root_||source_root_!=PloPoCurrent(sw)||
+           !FBasicLive(source_root_)||!source_root_->fInWorld||source_root_->fRemoved)return fail("source_root_invalid");
+        // Do NOT require source.size() == parts_.size(), and do NOT reject a built
+        // child part when RemoveLo stows/reparents it during climbing (e.g., oid=316):
+        // RemoveLo keeps the ALO and its axf alive inside SW::aploAll (FBasicLive stays true).
+        for(const auto& part:parts_) {
+            if(!FBasicLive(part.source)||part.source->axf.size()!=part.source_records.size())return fail("source_part_dead");
+            if(!part.source->pglobset||part.source->pglobset->aglob.size()!=part.geometry->aglob.size())return fail("source_geom_changed");
+            for(std::size_t n=0;n<part.source_records.size();++n)
+                if(part.source->axf[n].get()!=part.source_records[n])return fail("source_xf_changed");
+            const auto row=std::find_if(source.begin(),source.end(),[&](const auto& a){return a.local==part.source;});
+            if(row!=source.end()&&(!row->scene||row->scene->pglobset!=part.geometry))return fail("source_geom_changed");
+        }
+        // Also verify supplemental native binding/ancestor record identity before dereferencing it.
+        for(const auto& j:joints_) {
+            if(!FBasicLive(j.source_owner)||
+               j.source_index>=j.source_owner->axf.size()||j.source_owner->axf[j.source_index].get()!=j.source)return fail("source_joint_dead");
+        }
+        return true;
+    }
+    void update_contact_records(const RootSample& pose,const glm::mat4& transform) {
+        const double centers[3]={30.,70.,110.};
+        for(std::size_t i=0;i<contact_xf_.size();++i) if(contact_xf_[i]) {
+            XF* x=contact_xf_[i];
+            x->mat=glm::mat4(1);x->mat[3]=glm::vec4(0,0,float(centers[i]-pose.origin_height),1);
+            x->matWorld=transform*x->mat;
+        }
+        if(contact_candidate_) {
+            CopyAloSoeMatrices(root_);
+            for(auto& e:root_->asoe)if(!e.f50) UpdateSoeWorld(&e);
+            MarkAloDirty(root_); // re-evaluate native broadphase before the next game step
+        }
+    }
+    // Called on same owned SW, never after world destruction.
+    void disarm(SW* sw) {
+        if(!valid_world(sw)||!root_)return;
+        if(!root_->fRemoved) RemoveLo(sw,root_);
+        SetLoSt(sw,root_,2);
+        contact_candidate_=false;
+        // RemoveLo invokes native RemoveAloSoes/DetachAloContacts; verify before retaining for reuse.
+        if(Poxa(root_)||std::any_of(root_->asoe.begin(),root_->asoe.end(),[](const auto& e){return e.fInOxa;}))
+            failed_=true;
+        else root_->asoe.clear();
+    }
+public:
+    NativePuppet()=default;
+    NativePuppet(const NativePuppet&)=delete;
+    NativePuppet& operator=(const NativePuppet&)=delete;
+    ~NativePuppet()=default; // never dereference world pointers on destruction; SW owns all native LO
+    bool build(SW* sw,LocalIds& ids,ALO* source_root,std::span<const SourcePart> source) {
+        if(built_||failed_||!sw||!sw->serial||!source_root||source_root!=PloPoCurrent(sw)||
+           !source_root->fInWorld||source_root->fRemoved||source_root->Cid()!=0x35||
+           source.empty()||source.size()>max_parts)return false;
+        world_=sw;serial_=sw->serial;source_root_=source_root;
+        const auto load0=sw->aploLoad.size();
+        bool success=false;
+        try {
+            std::size_t bones=0;
+            std::unordered_set<ALO*> seen;
+            for(const auto& p:source) {
+                if(!p.local||!p.scene||!p.scene->pglobset||p.local->fRemoved||
+                   !detail::under(p.local,source_root_)||!seen.insert(p.local).second||
+                   p.scene->pglobset->aglob.empty()||p.scene->pglobset->aglob.size()>max_groups)
+                    throw std::runtime_error("invalid local source part");
+                if(const auto* bind=PaabindOfAlo(p.local))
+                    for(const auto& group:*bind) {
+                        if(group.size()>256||bones+group.size()>max_bones)throw std::runtime_error("rig bounds");
+                        bones+=group.size();
+                    }
+            }
+            root_=create_neutral(nullptr,ids);if(!root_)throw std::runtime_error("neutral root");
+            anchor_=add_record(root_);root_->apxfRef[0]=root_->apxfRef[1]=root_->apxfRef[2]=anchor_;
+            for(const auto& src:source) {
+                auto* a=create_neutral(root_,ids);if(!a)throw std::runtime_error("neutral part");
+                Part part;part.source=src.local;part.own=a;part.geometry=src.scene->pglobset;
+                // Keep native part geometry registration PRIVATE to the explicit staging list.
+                // Native world scene scans cannot accidentally render detached parts as the local actor.
+                for(const auto& xf:src.local->axf) {
+                    if(!xf||!add_joint_only(xf.get(),a))throw std::runtime_error("native transform graph");
+                    part.source_records.push_back(xf.get());
+                }
+                parts_.push_back(std::move(part));
+            }
+            for(std::size_t i=0;i<parts_.size();++i) {
+                auto& part=parts_[i];
+                const auto& groups=part.geometry->aglob;
+                const auto* native_binds=PaabindOfAlo(part.source);
+                part.binds.resize(groups.size());part.complete_skin.assign(groups.size(),true);
+                part.group_owner.resize(groups.size(),nullptr);
+                for(std::size_t k=0;k<groups.size();++k) {
+                    const auto& g=groups[k];
+                    const auto& scene=*source[i].scene;
+                    const XF* x=k<scene.apxfOwner.size()?scene.apxfOwner[k]:nullptr;
+                    if(!x&&g.oidOwner>=0)x=PxfFindAlo(part.source,g.oidOwner);
+                    if(!x&&!part.source->axf.empty())x=part.source->axf[0].get();
+                    if(x && source_valid(x,source_root_)) {
+                        if(!gather_joint(x,part.own))throw std::runtime_error("group owner");
+                        part.group_owner[k]=lookup(x);
+                    }
+                    if(!native_binds||k>=native_binds->size())continue;
+                    for(const auto& b:(*native_binds)[k]) {
+                        if(!source_valid(b.pxfBone,source_root_)) {part.complete_skin[k]=false;break;}
+                        if(!gather_joint(b.pxfBone,root_))throw std::runtime_error("bone graph");
+                        if(!detail::finite4x4(b.matBind)) {part.complete_skin[k]=false;break;}
+                        part.binds[k].push_back({lookup(b.pxfBone),b.matBind});
+                    }
+                    if(!part.complete_skin[k]) {part.binds[k].clear();++missing_groups_;}
+                }
+            }
+            // Direct part records were allocated on their own clone before supplemental dependencies.
+            // Gather ancestors not present in the visible local part list under the neutral puppet root.
+            for(std::size_t j=0;j<joints_.size();++j) {
+                const XF* source_xf=joints_[j].source;
+                if(source_valid(source_xf->pxfRef,source_root_)&&!map_.count(source_xf->pxfRef))
+                    if(!gather_joint(source_xf->pxfRef,root_))throw std::runtime_error("ancestor graph");
+                if(source_valid(source_xf->pxfOrigin,source_root_)&&!map_.count(source_xf->pxfOrigin))
+                    if(!gather_joint(source_xf->pxfOrigin,root_))throw std::runtime_error("origin graph");
+            }
+            // Bind each copied record to copied ancestors only; flatten unsupported/cyclic native paths.
+            for(auto& j:joints_) {
+                auto* p=lookup(j.source->pxfRef);
+                j.own->pxfRef=p&&acyclic_parent(j.source)?p:anchor_;
+                j.own->pxfOrigin=lookup(j.source->pxfOrigin);
+            }
+            for(auto& part:parts_) {
+                for(unsigned r=0;r<3;++r) {
+                    part.own->apxfRef[r]=lookup(part.source->apxfRef[r]);
+                    if(!part.own->apxfRef[r])part.own->apxfRef[r]=anchor_;
+                }
+                for(const auto& [tag,xf]:part.source->apartxf)
+                    if(auto* x=lookup(xf))part.own->apartxf.emplace_back(tag,x);
+                for(const auto& [tag,lo]:part.source->apart)
+                    for(const auto& p:parts_)if(p.source==lo)part.own->apart.emplace_back(tag,p.own);
+                SetAloBoneBindings(part.own,part.binds);
+            }
+            // Independent native-controller object, deliberately not enrolled in player's PADCTL table.
+            pad_=std::make_unique<PADCTL>();reset_control();
+            success=true;
+        } catch(...) {failed_=true;}
+        // PloNew queues load-time objects. We have explicitly constructed neutral, detached objects:
+        // never allow an unrelated StartLoadedLo callback to consume them as a loaded player/script.
+        if(load0<=sw->aploLoad.size()) {
+            auto begin=sw->aploLoad.begin()+std::ptrdiff_t(load0);
+            const auto owned=[&](LO* lo) {
+                if(lo==root_)return true;
+                return root_&&detail::under(lo,root_);
+            };
+            const auto end=std::remove_if(begin,sw->aploLoad.end(),owned);
+            sw->aploLoad.erase(end,sw->aploLoad.end());
+        }
+        built_=success;
+        if(!success) {active_=ready_=false;disarm(sw);}
+        return success;
+    }
+    bool activate(SW* sw,Scope scope,Identity peer,std::span<const SourcePart> source) {
+        if(g_transition.fPending||g_transition.iwrecCur<0||std::uint32_t(g_transition.iwrecCur)+1u!=scope.world||
+           !scope.admits(peer,scope.world,sw?sw->serial:0)||scope.native_serial!=serial_||
+           !valid_world(sw))return false;
+        if(active_&&id_!=peer)retire(sw);
+        if(!source_still_valid(sw,source)) {
+            if(active_)retire(sw);
+            return false;
+        }
+        if(active_&&id_==peer)return true;
+        scope_=scope;id_=peer;root_pose_={};active_=true;ready_=false;
+        reset_control();return true;
+    }
+    bool observe(Identity peer,std::uint32_t world,ControlFrame c) {
+        if(!active_||peer!=id_||!scope_||world!=scope_->world||!input_.observe(peer,c))return false;
+        update_detached_pad();return true;
+    }
+    std::optional<Edges> take_edges(Identity peer) {
+        if(!active_||peer!=id_)return {};
+        return input_.take();
+    }
+    bool apply(SW* sw,Identity peer,std::span<const SourcePart> source,RootSample target,
+               Root local_root,RelativePose samples={},const char** err=nullptr) {
+        auto fail=[&](const char* r){if(err)*err=r;return false;};
+        if(!active_||peer!=id_)return fail("inactive_or_peer");
+        if(!target.valid())return fail("target_invalid");
+        if(target.sequence<root_pose_.sequence)return fail("seq_regressed");
+        if(target.host_tick<root_pose_.host_tick)return fail("tick_regressed");
+        if(!source_still_valid(sw,source,err))return false;
+        // Re-evaluate the independent local visual clip between network observations;
+        // a repeated sequence cannot replace the accepted root or its provenance.
+        if(target.sequence==root_pose_.sequence &&
+            (target.x!=root_pose_.x||target.y!=root_pose_.y||target.z!=root_pose_.z||
+             target.yaw!=root_pose_.yaw||target.origin_height!=root_pose_.origin_height||
+             target.grounded!=root_pose_.grounded||target.host_validated!=root_pose_.host_validated))return fail("seq_pose_mismatch");
+        if(contact_candidate_) {
+            const double move=std::hypot(std::hypot(target.x-root_pose_.x,target.y-root_pose_.y),target.z-root_pose_.z);
+            if(!target.host_validated||!target.grounded||target.host_tick-root_pose_.host_tick>4||move>80.0)
+                disarm(sw);
+        }
+        const auto l=detail::basis(local_root);
+        const auto r=detail::basis(Root{{float(target.x),float(target.y),float(target.z)},float(target.yaw)});
+        if(!l||!r)return fail("basis_invalid");
+        const glm::mat4 inv=glm::inverse(*l);
+        std::vector<glm::mat4> values;values.reserve(joints_.size());
+        for(const auto& j:joints_) {
+            glm::mat4 relative(1);
+            if(!samples.sample||!samples.sample(samples.ctx,*j.source,relative))
+                relative=inv*j.source->matWorld; // current locally read-only pose fallback
+            const auto m=pose_math::from_relative(*r,relative);
+            if(!m)return fail("joint_mat_invalid");
+            values.push_back(*m);
+        }
+        // Frame transaction: validate the entire sample before touching any owned transform.
+        anchor_->mat=anchor_->matWorld=*r;
+        for(std::size_t i=0;i<joints_.size();++i)joints_[i].own->matWorld=values[i];
+        for(auto& j:joints_) {
+            if(auto m=pose_math::to_parent(j.own->pxfRef->matWorld,j.own->matWorld))j.own->mat=*m;
+            else {
+                // Visual output reads owned world poses; on an invalid local inverse keep transform detached.
+                j.own->pxfRef=anchor_;j.own->mat=glm::inverse(*r)*j.own->matWorld;
+            }
+        }
+        root_pose_=target;ready_=true;
+        update_contact_records(target,*r);
+        return true;
+    }
+    // Construct native geometry records from the actual OWN copied XF records/bindings.
+    // Existing stable local skin-frame helper is used only for source visibility/bounds and local mesh identity.
+    bool stage(SW* sw,std::span<const SourcePart> source,Root local_root,std::vector<SCENEGLOBSET>& out,const char** err=nullptr) const {
+        auto fail=[&](const char* r){if(err)*err=r;return false;};
+        if(!active_||!ready_)return fail("stage_inactive");
+        if(!source_still_valid(sw,source,err))return false;
+        std::vector<SCENEGLOBSET> staged;
+        const Root target{{float(root_pose_.x),float(root_pose_.y),float(root_pose_.z)},float(root_pose_.yaw)};
+        for(std::size_t i=0;i<parts_.size();++i) {
+            const auto& part=parts_[i];
+            const std::size_t ng=part.geometry->aglob.size();
+            const auto row=std::find_if(source.begin(),source.end(),[&](const auto& a){return a.local==part.source;});
+            std::optional<SCENEGLOBSET> e;
+            if(row!=source.end()&&row->scene) {
+                const RigKey key{serial_,Hero::sly,static_cast<std::uint16_t>(i)};
+                if(auto sample=SkinFrame::capture(key,local_root,*row->scene))e=sample->place(key,target);
+            }
+            if(!e) {
+                // Keep staging the remote puppet from its own geometry & bones even when the local
+                // Sly's scene entry is transiently absent/foreground/culled (e.g., while climbing).
+                SCENEGLOBSET fallback;
+                fallback.pglobset=part.geometry;
+                fallback.fTransform=true;
+                fallback.amatGlob.resize(ng,glm::mat4(1.0f));
+                fallback.aamatBone.resize(ng);
+                fallback.afVisible=part.last_visible.size()==ng?part.last_visible:std::vector<std::uint8_t>(ng,1);
+                fallback.fBounds=true;
+                fallback.posBounds=target.origin+part.geometry->posCenter;
+                fallback.sBoundsRadius=std::max(100.0f,part.geometry->sRadius);
+                fallback.sMRD=std::max(part.own->sRadius,100000.0f);
+                e=std::move(fallback);
+            }
+            e->oid=part.own->oid;
+            // Cache the local part's visible mask when non-empty; if local camera/climb culled all
+            // groups on this frame, reuse the last non-empty mask so the remote Sly does not vanish.
+            const bool any_src_vis=std::any_of(e->afVisible.begin(),e->afVisible.end(),[](auto n){return n!=0;});
+            if(any_src_vis) {
+                part.last_visible=e->afVisible;
+            } else if(part.last_visible.size()==ng&&std::any_of(part.last_visible.begin(),part.last_visible.end(),[](auto n){return n!=0;})) {
+                e->afVisible=part.last_visible;
+            }
+            for(std::size_t k=0;k<ng;++k) {
+                const auto& g=part.geometry->aglob[k];
+                const auto& geom=(g.iglobTemplate>=0&&g.abone.empty()&&static_cast<std::size_t>(g.iglobTemplate)<ng)
+                    ?part.geometry->aglob[static_cast<std::size_t>(g.iglobTemplate)]:g;
+                const std::size_t bind_idx=static_cast<std::size_t>(&geom-part.geometry->aglob.data());
+                if(const auto* owner=part.group_owner[k]) {
+                    e->amatGlob[k]=owner->matWorld*(g.fMatrix?g.dmat:glm::mat4(1));
+                }
+                if(!part.group_owner[k]||!part.complete_skin[bind_idx]||(!e->aamatBone[k].empty()&&part.binds[bind_idx].empty())) {
+                    e->afVisible[k]=0;e->aamatBone[k].clear();continue;
+                }
+                if(!geom.abone.empty()&&!part.binds[bind_idx].empty()) {
+                    if(!FGlobBoneMatricesOf(&part.binds,int(bind_idx),&e->aamatBone[k])) {
+                        e->afVisible[k]=0;e->aamatBone[k].clear();
+                    }
+                } else {
+                    e->aamatBone[k].clear();
+                }
+            }
+            if(std::any_of(e->afVisible.begin(),e->afVisible.end(),[](auto n){return n!=0;}))staged.push_back(std::move(*e));
+        }
+        if(staged.empty())return fail("stage_empty");
+        for(auto& e:staged)out.push_back(std::move(e));
+        return true;
+    }
+    // Experimental static native SOE body only. Do not call in normal launchers.
+    // Native host authority must exclude this exact root from its own sweep.
+    // A coordinator-controlled isolated opposing-contact test is required before capability can become true.
+    bool arm_contact_candidate(SW* sw,bool isolated_test_permit) {
+        if(!isolated_test_permit||!valid_world(sw)||!active_||!ready_||failed_||!scope_||
+           scope_->self.slot!=0||!root_pose_.host_validated||!root_pose_.grounded||!root_||
+           !root_->fRemoved||Poxa(root_)||!root_->asoe.empty())return false;
+        root_->asoe.reserve(3);
+        for(std::size_t i=0;i<3;++i) {
+            if(!contact_xf_[i]) {contact_xf_[i]=add_record(root_);contact_xf_[i]->pxfRef=anchor_;}
+            SOE e{};e.pxf=contact_xf_[i];e.palo=root_;e.f49=true;e.f48=e.f50=e.f51=false;e.sRadius=30.f;
+            root_->asoe.push_back(std::move(e));
+        }
+        const auto r=detail::basis(Root{{float(root_pose_.x),float(root_pose_.y),float(root_pose_.z)},float(root_pose_.yaw)});
+        if(!r)return false;
+        update_contact_records(root_pose_,*r);
+        InitAloPhys(root_); // neutral static ALO (no mass state, no actor class, no scripts)
+        SetLoSt(sw,root_,1);
+        AddLo(sw,root_);
+        contact_candidate_=true;
+        MarkAloDirty(root_);
+        // The native attachment is a candidate, not proof of two-way collision.
+        const auto* oxa=Poxa(root_);
+        if(!oxa||oxa->pso!=root_||!FAloStill(root_)||
+           std::find(g_physw.apoxaActive.begin(),g_physw.apoxaActive.end(),oxa)==g_physw.apoxaActive.end()||
+           std::any_of(root_->asoe.begin(),root_->asoe.end(),[](const auto& e){return !e.fInOxa;})) {
+            disarm(sw);return false;
+        }
+        return true;
+    }
+    void retire(SW* sw) {
+        if(valid_world(sw))disarm(sw);
+        active_=ready_=contact_candidate_=false;
+        scope_.reset();id_={};root_pose_={};input_.reset();
+        if(pad_) {pad_->plo=nullptr;pad_->grfbtn=pad_->grfbtnPrev=0;pad_->nControl=-1;}
+        // Keep a bounded detached pool per slot/world for reconnect. World owns the LO; it frees them later.
+    }
+    // Required pre-destroy hook on the game thread while the old SW still exists.
+    void final_release(SW* sw) {
+        if(!valid_world(sw))return;
+        retire(sw);
+        for(auto& p:parts_) {
+            SetAloBoneBindings(p.own,{});
+            p.own->apart.clear();p.own->apartxf.clear();
+            p.own->pglobset.reset();
+        }
+        // SW still owns our native LO and XF records, and will destroy them with the world.
+        parts_.clear();joints_.clear();map_.clear();pad_.reset();source_root_=nullptr;built_=false;
+    }
+    bool own_graph_isolated() const {
+        if(!built_||!root_||!anchor_||root_==source_root_||anchor_->palo!=root_)return false;
+        std::unordered_set<const XF*> own{anchor_};
+        std::unordered_set<OID> oids{root_->oid};
+        for(const auto& p:parts_)if(!p.own||p.own==p.source||!oids.insert(p.own->oid).second)return false;
+        for(const auto& j:joints_) {
+            if(!j.own||j.own==j.source||!own.insert(j.own).second||j.own->pctrlFirst||
+               j.own->pg||j.own->pdgScale||j.own->pvA8)return false;
+        }
+        for(const auto& j:joints_)if(!own.count(j.own->pxfRef)||
+             (j.own->pxfOrigin&&!own.count(j.own->pxfOrigin)))return false;
+        for(const auto& p:parts_) {
+            for(const auto* x:p.own->apxfRef)if(!x||!own.count(x))return false;
+            for(const auto& [tag,x]:p.own->apartxf)if(!x||!own.count(x))return false;
+            for(const auto& [tag,x]:p.own->apart)
+                if(!x||std::none_of(parts_.begin(),parts_.end(),[&](const auto& q){return q.own==x;}))return false;
+            const auto* engine=PaabindOfAlo(p.own);
+            if(!engine||engine->size()!=p.binds.size())return false;
+            for(std::size_t k=0;k<p.binds.size();++k) {
+                const auto& group=p.binds[k];if((*engine)[k].size()!=group.size())return false;
+                for(std::size_t j=0;j<group.size();++j)if(!group[j].pxfBone||!own.count(group[j].pxfBone)||
+                     (*engine)[k][j].pxfBone!=group[j].pxfBone)return false;
+            }
+        }
+        return true;
+    }
+    std::optional<PeerHandle> handle(SW* sw,Identity peer) const {
+        if(!active_||peer!=id_||!ready_||!valid_world(sw)||!own_graph_isolated()||
+           source_root_!=PloPoCurrent(sw)||root_==PloPoCurrent(sw))return {};
+        return PeerHandle{id_,scope_->world,serial_,root_->oid,root_,pad_.get(),
+                         root_pose_.sequence,root_pose_.host_tick,true,contact_candidate_,false};
+    }
+    std::optional<ContactStamp> candidate_status(SW* sw,Identity peer,std::uint64_t host_tick) const {
+        if(!handle(sw,peer)||!scope_||scope_->self.slot!=0||!root_pose_.host_validated||
+           !root_pose_.grounded||host_tick!=root_pose_.host_tick)return {};
+        const auto native=PosLoWorld(root_);
+        if(glm::length(native-glm::vec3(float(root_pose_.x),float(root_pose_.y),float(root_pose_.z)))>0.04f)return {};
+        return ContactStamp{id_,scope_->world,serial_,host_tick,root_pose_.sequence,root_pose_,contact_candidate_,false};
+    }
+    // Until actual native opposing-contact verification is implemented, a visual/candidate object
+    // is NEVER authorized as a gameplay contact witness. Diagnostic status above is not proof.
+    std::optional<ContactStamp> contact_stamp(SW*,Identity,std::uint64_t) const {return {};}
+    bool owns(SW* sw,Identity peer) const {return active_&&peer==id_&&valid_world(sw);}
+    void collect_part_oids(std::vector<std::pair<OID,OID>>& out) const {
+        for(const auto& p:parts_)if(p.own)out.emplace_back(p.own->oid,p.source?p.source->oid:-1);
+    }
+    bool built() const noexcept {return built_&&!failed_;}
+    unsigned missing_groups() const noexcept {return missing_groups_;}
+};
+
+class Roster {
+    SW* world_{};
+    std::uint32_t serial_{};
+    LocalIds ids_;
+    std::array<std::unique_ptr<NativePuppet>,8> slots_;
+    std::array<bool,8> attempted_{};
+    AdmissionLedger ledger_;
+public:
+    // Called before old native SW is destroyed or replaced, on the game thread.
+    void retire_world(SW* sw) {
+        if(sw && sw==world_ && sw->serial==serial_)for(auto& x:slots_)if(x)x->final_release(sw);
+        slots_={};attempted_={};ledger_.reset();ids_={};world_=nullptr;serial_=0;
+    }
+    NativePuppet* ensure(SW* sw,Scope scope,Identity admitted_peer,Identity peer,ALO* local,
+                         std::span<const SourcePart> source) {
+        // Caller obtains admitted_peer from the host-owned SessionBus roster, not from an input/pose packet.
+        if(!sw||admitted_peer!=peer||!scope.admits(peer,scope.world,sw->serial)||scope.native_serial!=sw->serial)
+            return nullptr;
+        if(sw!=world_||sw->serial!=serial_) {
+            // Previous SW may already be destroyed. Forget the handles without dereferencing stale pointers.
+            slots_={};attempted_={};ledger_.reset();ids_={};world_=sw;serial_=sw->serial;
+        }
+        if(!ledger_.matches(scope)) {
+            for(auto& slot:slots_)if(slot)slot->retire(sw);
+            ledger_.reset(scope);
+        }
+        if(!ledger_.accept(scope,admitted_peer,peer))return nullptr;
+        auto& slot=slots_[peer.slot];
+        if(!slot) {
+            if(attempted_[peer.slot])return nullptr;
+            attempted_[peer.slot]=true;
+            slot=std::make_unique<NativePuppet>();
+            if(!slot->build(sw,ids_,local,source))return nullptr;
+        }
+        return slot->activate(sw,scope,peer,source)?slot.get():nullptr;
+    }
+    // Missing/stale visual samples are not a departure. Detach and hide but keep the
+    // exact admission eligible for later fresh data. Real leave uses retire().
+    void suspend(SW* sw,Identity peer) {
+        if(!sw||sw!=world_||sw->serial!=serial_||peer.slot>=slots_.size()||!ledger_.contains(peer))return;
+        if(auto& p=slots_[peer.slot];p&&p->owns(sw,peer))p->retire(sw);
+    }
+    const NativePuppet* find(SW* sw,Identity peer) const noexcept {
+        if(!sw||sw!=world_||sw->serial!=serial_||peer.slot>=slots_.size()||!ledger_.contains(peer))return nullptr;
+        const auto& p=slots_[peer.slot];
+        return p&&p->owns(sw,peer)?p.get():nullptr;
+    }
+    void retire(SW* sw,Identity peer) {
+        if(!sw||sw!=world_||sw->serial!=serial_||peer.slot>=slots_.size())return;
+        if(ledger_.retire(peer))if(auto& p=slots_[peer.slot];p&&p->owns(sw,peer))p->retire(sw);
+    }
+};
+}

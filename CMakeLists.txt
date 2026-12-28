@@ -1,0 +1,63 @@
+cmake_minimum_required(VERSION 3.20)
+project(sly2_open_coop VERSION 0.1.0 LANGUAGES CXX)
+
+include(CTest)
+find_package(Threads REQUIRED)
+
+function(slycoop_setup target)
+    target_compile_features(${target} PUBLIC cxx_std_20)
+    set_target_properties(${target} PROPERTIES CXX_EXTENSIONS OFF)
+    if(MSVC)
+        target_compile_options(${target} PRIVATE /W4 /permissive-)
+    elseif(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+        target_compile_options(${target} PRIVATE -Wall -Wextra -Wpedantic)
+    endif()
+endfunction()
+
+add_library(slycoop_core STATIC
+    src/coop_state.cpp
+    src/net_transport.cpp
+    src/game_bridge.cpp
+)
+target_include_directories(slycoop_core PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/include")
+target_link_libraries(slycoop_core PUBLIC Threads::Threads)
+if(WIN32)
+    target_link_libraries(slycoop_core PUBLIC ws2_32)
+endif()
+slycoop_setup(slycoop_core)
+
+add_executable(sly2-open-coop src/main.cpp)
+target_link_libraries(sly2-open-coop PRIVATE slycoop_core)
+slycoop_setup(sly2-open-coop)
+
+if(BUILD_TESTING)
+    function(slycoop_test name source)
+        add_executable(test_${name} ${source})
+        target_link_libraries(test_${name} PRIVATE slycoop_core)
+        slycoop_setup(test_${name})
+        # Keep standard assert checks live in Release too.
+        if(MSVC)
+            target_compile_options(test_${name} PRIVATE /UNDEBUG)
+        elseif(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+            target_compile_options(test_${name} PRIVATE -UNDEBUG)
+        endif()
+        add_test(NAME ${name} COMMAND test_${name})
+        set_tests_properties(${name} PROPERTIES TIMEOUT 30)
+    endfunction()
+    slycoop_test(state tests/coop_state_test.cpp)
+    slycoop_test(transport_loopback tests/net_transport_test.cpp)
+    slycoop_test(game_bridge tests/game_bridge_test.cpp)
+    option(SLYCOOP_REQUIRE_ALL_TESTS "Require Python 3 for the multi-process CLI test" OFF)
+    if(SLYCOOP_REQUIRE_ALL_TESTS)
+        find_package(Python3 3.8 REQUIRED COMPONENTS Interpreter)
+    else()
+        find_package(Python3 3.8 QUIET COMPONENTS Interpreter)
+    endif()
+    if(Python3_Interpreter_FOUND)
+        add_test(NAME cli_room_smoke COMMAND "${Python3_EXECUTABLE}"
+                 "${CMAKE_CURRENT_SOURCE_DIR}/tests/cli_room_smoke.py" $<TARGET_FILE:sly2-open-coop>)
+        set_tests_properties(cli_room_smoke PROPERTIES TIMEOUT 30)
+    else()
+        message(STATUS "Python 3.8+ not found: cli_room_smoke will not be registered")
+    endif()
+endif()
