@@ -9,4 +9,4 @@ Co-op for **Sly 2** and **Sly 3** on SafeHouse 0.5.469, with one launcher for bo
 
 **Good to know:** this is a pre-release. It was tested with two and three games on one PC only; two PCs and internet play have not been tried yet. Co-op progress is not saved when you close the game. Windows may warn about the files because they are not signed.
 
-The game files are SafeHouse 0.5.469 with our co-op added. This is a fan project, not made or approved by SafeHouse, Sony or Sucker Punch.
+The game files are SafeHouse 0.5.469 with our co-op added. This is a fan project, not made or approved by Sony or Sucker Punch. SafeHouse's developer is OK with it, but it is a separate project.

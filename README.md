@@ -45,6 +45,10 @@ It adds co-op to [SafeHouse](https://github.com/FridiNaTor1/SafeHouse). **You ne
 
 ## Legal
 
-An unofficial fan project. It is not made, approved or supported by Sony Interactive Entertainment, Sucker Punch Productions, SafeHouse or the makers of any other mod. Sly Cooper and its characters belong to their owners. There are no game files, music or images from the discs here, and none may be added.
+An unofficial fan project. It is not made, approved or supported by Sony Interactive Entertainment, Sucker Punch Productions or the makers of any other mod.
+
+We talked to the developer of SafeHouse, who is OK with this project. Sly Co-op is still separate from SafeHouse: please report co-op problems here, not to them.
+
+Sly Cooper and its characters belong to their owners. There are no game files, music or images from the discs here, and none may be added.
 
 Our own code is under the [MIT licence](LICENSE). That licence covers neither SafeHouse nor the games. See [CREDITS.md](CREDITS.md).
