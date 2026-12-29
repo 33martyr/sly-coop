@@ -22,6 +22,7 @@
 #include "platform.h"
 #include "pccharacter.h"
 #include "pcloader.h"
+extern bool g_fCoopNoJobs;   // game/task3.cpp: free roam has no missions
 extern bool g_fCoopGuests;   // pcloader.cpp
 #define COOP_GUESTS 1   // Sly 3's table is ours (pcguard.cpp)
 #include "session-runtime-v05469/runtime.hpp"
@@ -295,6 +296,13 @@ class Runtime {
             taskPrev_[r.oid]=r.state;
         }
         if(!host_||now-pullAt_<50)return;pullAt_=now;
+#if COOP_SLY3
+        // The host's room decides. In free roam nothing is open there; a guest who chose free roam and comes into a room
+        // with missions loads the host's progress once.
+        const bool free=host_->job<0&&std::none_of(host_->rows.begin(),host_->rows.end(),[](const auto& r){return r.state==1;});
+        if(!free)freeAt_3=0;else if(!freeAt_3)freeAt_3=now;
+        if(g_fCoopNoJobs!=free&&(!free||now-freeAt_3>3000)){g_fCoopNoJobs=free;std::fprintf(stderr,"[Share] slot=%u: missions %s, as at the host's\n",self_,free?"off":"on");if(!free){compared_=true;matchedAt_=now;keep_own(now);match_host(0);return;}}
+#endif
         std::unordered_map<I32,int> mine;for(const auto& r:t.rows)mine[r.oid]=r.state;
         // The host may have missed it, in a loading screen: say it again while they stand at that step in the same attempt.
         for(auto& [oid,d]:own_done_)if(d.times<12&&now-d.at>2500)for(const auto& r:host_->rows)if(r.oid==oid&&r.state==1&&host_->attempt==d.attempt){d.at=now;++d.times;(void)motor.share_send(encode_done(h,{oid,2}));}
@@ -323,6 +331,7 @@ class Runtime {
         RequestWorldWarp(sw_,int(world_)-1);
     }
     // A step a friend finished. It waits while the host sits in a loading screen or has not come to that step yet.
+    U64 freeAt_3{};
     struct Own{U16 attempt;int times;U64 at;};std::unordered_map<I32,Own> own_done_;
     struct Done{U8 from;U64 at;};std::unordered_map<I32,Done> done_;
     void receive_done(const Task& r,U8 from,U64 now){static int deaf=std::getenv("S2COOP_TESTDEAF")?std::atoi(std::getenv("S2COOP_TESTDEAF")):0;if(deaf>0){--deaf;std::fprintf(stderr,"[Share] test: missed that task %d was finished\n",r.oid);return;}if(!self_&&done_.size()<64)done_[r.oid]={from,now};}
@@ -345,7 +354,9 @@ class Runtime {
     // A host playing a job can restart it or enter another map. Its guests go along.
     void follow(mo::Runtime& motor,SW* sw,U64 now){
         const auto* c=motor.context();
-        if(!c||!c->self||!c->self.slot||hostJob_<=0||!sw||!c->world||!quiet()||!OpenShareProgress()||!motor.guest_outside()||
+        // In free roam too, when the host has gone to another map (Sly 3: coop/room3.hpp does this one).
+        const bool moved=!COOP_SLY3&&c&&c->self&&lastSerial_&&epoch_&&c->self.world_epoch!=epoch_&&sw&&sw->filter+1!=int(c->world);
+        if(!c||!c->self||!c->self.slot||!(hostJob_>0||moved)||!sw||!c->world||!quiet()||!OpenShareProgress()||!motor.guest_outside()||
             (sw->filter+1==int(c->world)&&sw->serial!=lastSerial_)){outAt_=0;return;}   // already reloaded: its briefing may still be up
         if(!outAt_){outAt_=now;return;}
         if(now-outAt_<1500||now<followAt_)return;

@@ -136,7 +136,7 @@ index 23cb011..01a3118 100644
 +}
 +
 diff --git a/Sly3-Release/game.cpp b/Sly3-Release/game.cpp
-index 36552f6..571c611 100644
+index 36552f6..26ce0bc 100644
 --- a/Sly3-Release/game.cpp
 +++ b/Sly3-Release/game.cpp
 @@ -167,0 +168,3 @@ const char* SzConvertWorldName(int iwrec);   // convert.cpp
@@ -148,46 +148,69 @@ index 36552f6..571c611 100644
 +#include "coop/room3.hpp"
 +
 +int RunGame(const GAMEOPTS& goIn)
-@@ -942,0 +948,4 @@ int RunGame(const GAMEOPTS& go)
+@@ -942,0 +948,5 @@ int RunGame(const GAMEOPTS& go)
 +    if (!open_sly_combined::allow()) return 2;
 +    GAMEOPTS go = goIn;
 +    if (!go.fModFreeRoam) (void)slycoop::save::begin(go.save, go.world);   // (co-op) goes on where it was
++    { extern bool g_fCoopNoJobs; g_fCoopNoJobs = go.fModFreeRoam; }   // (co-op) no missions in free roam
 +    coop3::Room coopRoom(go.fModFreeRoam);
-@@ -1262,0 +1272 @@ int RunGame(const GAMEOPTS& go)
+@@ -1262,0 +1273 @@ int RunGame(const GAMEOPTS& go)
 +        coopRoom.frame(psw.get());
-@@ -1283,0 +1294 @@ int RunGame(const GAMEOPTS& go)
+@@ -1283,0 +1295 @@ int RunGame(const GAMEOPTS& go)
 +        coopRoom.before_step(psw.get());
-@@ -1313,0 +1325,2 @@ int RunGame(const GAMEOPTS& go)
+@@ -1313,0 +1326,2 @@ int RunGame(const GAMEOPTS& go)
 +            coopRoom.before_world(psw.get());
 +            { void OpenCmForget(); OpenCmForget(); }   // (co-op, cmworld.cpp)
-@@ -1388,0 +1402 @@ int RunGame(const GAMEOPTS& go)
+@@ -1388,0 +1403 @@ int RunGame(const GAMEOPTS& go)
 +        coopRoom.pad();
-@@ -1396,0 +1411 @@ int RunGame(const GAMEOPTS& go)
+@@ -1396,0 +1412 @@ int RunGame(const GAMEOPTS& go)
 +            coopRoom.paused();
-@@ -2316,0 +2332 @@ int RunGame(const GAMEOPTS& go)
+@@ -2316,0 +2333 @@ int RunGame(const GAMEOPTS& go)
 +        coopRoom.after_step(psw.get());
-@@ -2439 +2455 @@ int RunGame(const GAMEOPTS& go)
+@@ -2439 +2456 @@ int RunGame(const GAMEOPTS& go)
 -                UpdateSceneFromSw(scene, apalo, s_fDrawAllStep ? nullptr : psw.get());
 +                UpdateScenePosed(scene, apalo, s_fDrawAllStep ? nullptr : psw.get());
-@@ -2500 +2516 @@ int RunGame(const GAMEOPTS& go)
+@@ -2500 +2517 @@ int RunGame(const GAMEOPTS& go)
 -                UpdateSceneFromSw(scene, apalo, psw.get());
 +                UpdateScenePosed(scene, apalo, psw.get());
-@@ -2614 +2630 @@ int RunGame(const GAMEOPTS& go)
+@@ -2614 +2631 @@ int RunGame(const GAMEOPTS& go)
 -                UpdateSceneFromSw(scene, apalo, s_fDrawAll0 ? nullptr : psw.get());
 +                UpdateScenePosed(scene, apalo, s_fDrawAll0 ? nullptr : psw.get());
-@@ -2693,0 +2710 @@ int RunGame(const GAMEOPTS& go)
+@@ -2693,0 +2711 @@ int RunGame(const GAMEOPTS& go)
 +            OpenDualPose(); coopRoom.bodies(psw.get(), scene, apalo); OpenDualPoseBack();
-@@ -2775,0 +2793 @@ int RunGame(const GAMEOPTS& go)
+@@ -2775,0 +2794 @@ int RunGame(const GAMEOPTS& go)
 +            coopRoom.camera(cam);
-@@ -3029 +3047 @@ int RunGame(const GAMEOPTS& go)
+@@ -3029 +3048 @@ int RunGame(const GAMEOPTS& go)
 -                    RenderScene(scene, cam, opts);
 +                    coopRoom.scene(scene, cam, opts);
-@@ -3047,0 +3066 @@ int RunGame(const GAMEOPTS& go)
+@@ -3047,0 +3067 @@ int RunGame(const GAMEOPTS& go)
 +                if (!fEyes && !fSplit) coopRoom.labels(cam, g_gl.renderWidth, g_gl.renderHeight);
-@@ -3053,0 +3073 @@ int RunGame(const GAMEOPTS& go)
+@@ -3053,0 +3074 @@ int RunGame(const GAMEOPTS& go)
 +                coopRoom.window(g_gl.renderWidth, g_gl.renderHeight, !fEyes && !fSplit);
-@@ -3192,0 +3213 @@ int RunGame(const GAMEOPTS& go)
+@@ -3192,0 +3214 @@ int RunGame(const GAMEOPTS& go)
 +    coopRoom.before_world(psw.get());
+diff --git a/Sly3-Release/game/task3.cpp b/Sly3-Release/game/task3.cpp
+index 8c7027f..f5e45e9 100644
+--- a/Sly3-Release/game/task3.cpp
++++ b/Sly3-Release/game/task3.cpp
+@@ -54,0 +55 @@ GAMETASKS3 g_gametasks3;
++bool g_fCoopNoJobs = false;   // (co-op) share_runtime.hpp: free roam, here or at the host's
+@@ -59,0 +61,2 @@ bool s_fPrint = false;
++// (co-op) free roam: no job opens or starts, in any map and after any reload (g_fCoopNoJobs, below)
++bool FJobsOff3(const TASK3* p);
+@@ -550,0 +554 @@ void SetTaskState3(TASK3* p, int n)
++    if (n == 1 && FJobsOff3(p)) n = 0;   // (co-op) stays closed
+@@ -737,0 +742 @@ void RequestTaskState3(TASK3* p, int n, int nMode, void* ploContext)
++    if ((n == 1 || n == 4) && FJobsOff3(p)) return;   // (co-op)
+@@ -767,0 +773 @@ void ForceTaskState3(TASK3* p, int n, int nMode, void* ploContext)
++    if ((n == 1 || n == 4) && FJobsOff3(p)) return;   // (co-op)
+@@ -777,0 +784,2 @@ void ForceTaskState3(TASK3* p, int n, int nMode, void* ploContext)
++bool FJobsOff3(const TASK3*) { return g_fCoopNoJobs; }   // (co-op)
++
+@@ -1053,0 +1062 @@ void RestoreTask3(TASK3* p)
++    if (n == 1 && FJobsOff3(p)) n = 0;   // (co-op)
+@@ -1160,0 +1170 @@ void StartTasks3()
++    if (g_fCoopNoJobs) g_gametasks3.fQueued = false, g_gametasks3.oidJob = g_gametasks3.oidTask = g_gametasks3.oidChk = -1;   // (co-op) nothing to go on with
 diff --git a/Sly3-Release/guard.cpp b/Sly3-Release/guard.cpp
 index 30cb8d7..dceabb4 100644
 --- a/Sly3-Release/guard.cpp

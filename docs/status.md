@@ -1,11 +1,13 @@
-# What works and what is missing (R26)
+# What works and what is missing (R27)
 
 Everything in the [README](../README.md) works with two or three games on one PC, checked by automatic tests for both games.
 
-In the code, coming in R27:
+New in R27:
 - Sly 3: Carmelita in Cops and Robbers no longer shows her line of sight and her kick streaks as plates around her.
 - Friends no longer vanish when the police turn back into Sly (Stop, or the end of a match).
-- A character no longer wears another one's paint after somebody tries many colours.
+- Characters, cutscene faces and houses no longer wear another one's paint after somebody tries many colours.
+- Sly 3: free roam has no missions, also after a fall or in another map. If the host plays missions, a friend who chose free roam loads the host's progress and takes part.
+- Sly 2: friends follow the host to another map in free roam too, as in Sly 3.
 
 New in R26:
 - DJ table, TV and mirror, in the builder (End, then K). Walk up and press Circle. The table plays the game's own songs or yours (mp3, m4a, wma, flac, wav, from the folder "DJ Music"); friends hear your song while it plays, the file stays with you. The TVs show the game's own films, the same moment for everybody. Nothing is taken from the internet: there is no YouTube.
@@ -46,4 +48,4 @@ Fixed in R21:
 
 ## Still missing compared with the original mod
 - YouTube on the TVs. A shop where clothes cost coins: here every outfit, colour, emblem and mask is free, in F4 or at a mirror.
-- Never tried: two real PCs, internet play between two homes.
+- Tried once by the author on two PCs on two networks (Sly 3, by code): they met and played. Radmin VPN, Hamachi and the open list with strangers have not been tried yet.
