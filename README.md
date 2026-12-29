@@ -16,8 +16,11 @@ It adds co-op to [SafeHouse](https://github.com/FridiNaTor1/SafeHouse). **You ne
 - Play as Sly, Bentley, Murray, Carmelita, or one of many guards and bosses, each with their own colours
 - Your co-op progress is kept when you close the game
 - PvP that the host can switch off, and Cops and Robbers with a jail and a key
-- Object builder: place, resize and light things for everyone to see
+- Dual canes for Sly in both games
+- Belt emblems, masks and effects, drawn for this mod
+- Object builder: place, resize and light things for everyone to see; also a DJ table, TVs with the game's own films, and a mirror to change your look
 - One code to join, over the home network or the internet; Radmin VPN and Hamachi are found by themselves
+- A list of open rooms for those who want to play with anybody; off unless the host turns it on
 - Chat, and a host who can remove or ban players
 
 ## Quick start

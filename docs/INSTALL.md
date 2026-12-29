@@ -13,6 +13,8 @@ The room code is enough, on the same home network and over the internet. It is f
 
 **How it works.** The two launchers find each other through a free public message service ([ntfy.sh](https://ntfy.sh)): each leaves a short sealed message with its addresses, which only somebody with the code can read. Google's and Cloudflare's public STUN servers tell each launcher its own internet address. The game then goes straight between the players, sealed with a key made from the code. There is no server of ours. Friends you play with can see your internet address, as in any direct connection, so give the code only to people you trust.
 
+**Open rooms.** To play with anybody, the host can turn on **Let everybody join** on the Host page. The room is then in a list that everybody can search from **Join a room**. It is off unless you turn it on: strangers then see your name, and you and they can see each other's internet address. It has not been tried with strangers yet.
+
 **When two routers do not let you through.** Some homes, and many mobile networks, change the door for every friend. The host's launcher asks the router (UPnP) to let friends in, and takes that back when the game closes. If that fails too, both open **Radmin VPN** or **Hamachi** in the same network there and try again: the launcher finds them by itself.
 
 **Connect by address** (for experts) is the old way, for example for [playit.gg](https://playit.gg): a **TCP** tunnel to `127.0.0.1:42950`, hosted with `127.0.0.1`. On that way what happens in the room is not sealed.

@@ -1,8 +1,8 @@
-# What works and what is missing (R25)
+# What works and what is missing (R26)
 
 Everything in the [README](../README.md) works with two or three games on one PC, checked by automatic tests for both games.
 
-In the code, coming in R26:
+New in R26:
 - DJ table, TV and mirror, in the builder (End, then K). Walk up and press Circle. The table plays the game's own songs or yours (mp3, m4a, wma, flac, wav, from the folder "DJ Music"); friends hear your song while it plays, the file stays with you. The TVs show the game's own films, the same moment for everybody. Nothing is taken from the internet: there is no YouTube.
 - Belt emblems and masks for Sly in both games, nine and six, and four effects for everybody (light, fireflies, halo, trail). All drawn by us, each in any colour.
 - Open rooms: a host may turn on "Let everybody join" in the launcher; the room is then in a list that everybody can search from Join a room. Off unless you turn it on. Strangers see your name, and you and they can see each other's internet address. Tested with one made-up room on the real service, not yet with strangers.
@@ -40,6 +40,5 @@ Fixed in R21:
 - A guard you are dealing with no longer disappears when the connection stutters or the host looks away.
 
 ## Still missing compared with the original mod
-Some of these are in the code already and come with R26, see above.
 - YouTube on the TVs. A shop where clothes cost coins: here every outfit, colour, emblem and mask is free, in F4 or at a mirror.
 - Never tried: two real PCs, internet play between two homes.
