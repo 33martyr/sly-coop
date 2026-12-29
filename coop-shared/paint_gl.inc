@@ -15,7 +15,8 @@ std::map<std::pair<uint64_t, GLuint>, GLuint> s_coopPainted;  // (style, texture
 void CoopNoteTex(GLuint tex, const BMP* pbmp, const CLUT* pclut) { if (tex) s_coopTex[tex] = {pbmp, pclut}; }
 void CoopForgetPainted(std::vector<GLuint>& atex)
 {
-    for (const auto& [k, tex] : s_coopPainted) if (tex && tex != k.second) atex.push_back(tex);
+    // (its number is given to another texture later: nothing may remember the old picture by it)
+    for (const auto& [k, tex] : s_coopPainted) if (tex && tex != k.second) { atex.push_back(tex); s_mptexlayer.erase(tex); s_mptexsize.erase(tex); }
     s_coopPainted.clear();
 }
 void CoopPaintWorld() { CoopForgetPainted(s_atexFreed); s_coopTex.clear(); s_coopOid.clear(); }
@@ -49,7 +50,7 @@ GLuint CoopPaintedTex(int slot, GLuint texOrig)
         }
         if (texNew)
         {
-            s_mptexsize[texNew] = {pbmp->dx, pbmp->dy};
+            s_mptexlayer.erase(texNew), s_mptexsize.erase(texNew);   // (drawn as it is: a copied layer would stay behind for every colour tried)
             uint8_t aMin = 255, aMax = 0;
             for (size_t i = 3; i < rgba.size(); i += 4) aMin = std::min(aMin, rgba[i]), aMax = std::max(aMax, rgba[i]);
             NoteTexMinAlpha(texNew, aMin, int(aMax));

@@ -28,6 +28,7 @@
 #include <algorithm>
 #include <stdexcept>
 #include <cstdio>
+#include <string_view>
 
 namespace slycoop::puppet05469 {
 using avatar05469::Root;
@@ -329,7 +330,7 @@ public:
             // Independent native-controller object, deliberately not enrolled in player's PADCTL table.
             pad_=std::make_unique<PADCTL>();reset_control();
             success=true;
-        } catch(...) {failed_=true;}
+        } catch(const std::exception& e) {failed_=true;static unsigned said=0;if(said++<20)std::fprintf(stderr,"[Native puppet] cannot build: %s (%zu parts)\n",e.what(),source.size());} catch(...) {failed_=true;}
         // PloNew queues load-time objects. We have explicitly constructed neutral, detached objects:
         // never allow an unrelated StartLoadedLo callback to consume them as a loaded player/script.
         if(load0<=sw->aploLoad.size()) {
@@ -617,6 +618,11 @@ public:
         return hasR&&hasL;
     }
     bool source_matches(SW* sw,std::span<const SourcePart> source)const{return source_still_valid(sw,source);}
+    bool source_error(SW* sw,std::span<const SourcePart> source,const char** why)const{return source_still_valid(sw,source,why);}
+    // The game made its picture of the world anew (somebody became another character): the copy holds the old meshes.
+    bool geometry_replaced(SW* sw,std::span<const SourcePart> source)const{
+        const char* why="";return !source_still_valid(sw,source,&why)&&std::string_view(why)!="source_root_scope"&&std::string_view(why)!="source_root_invalid";
+    }
     bool built() const noexcept {return built_&&!failed_;}
     unsigned missing_groups() const noexcept {return missing_groups_;}
 };
@@ -627,6 +633,7 @@ class Roster {
     LocalIds ids_;
     std::array<std::unique_ptr<NativePuppet>,8> slots_;
     std::array<bool,8> attempted_{};
+    std::array<unsigned,8> waits_{},tries_{};
     AdmissionLedger ledger_;
     std::array<std::optional<slycoop::model05469::Reference>,8> model_keys_{};
     std::array<std::uint8_t,8> rebuilds_{};
@@ -635,7 +642,7 @@ public:
     // Called before old native SW is destroyed or replaced, on the game thread.
     void retire_world(SW* sw) {
         if(sw && sw==world_ && sw->serial==serial_)for(auto& x:slots_)if(x)x->final_release(sw);
-        slots_={};attempted_={};model_keys_={};rebuilds_={};layouts_={};ledger_.reset();ids_={};world_=nullptr;serial_=0;
+        slots_={};attempted_={};waits_={};tries_={};model_keys_={};rebuilds_={};layouts_={};ledger_.reset();ids_={};world_=nullptr;serial_=0;
     }
     NativePuppet* ensure(SW* sw,Scope scope,Identity admitted_peer,Identity peer,ALO* local,
                          std::span<const SourcePart> source,std::optional<slycoop::model05469::Reference> model={},std::uint64_t layout=0) {
@@ -644,7 +651,7 @@ public:
             return nullptr;
         if(sw!=world_||sw->serial!=serial_) {
             // Previous SW may already be destroyed. Forget the handles without dereferencing stale pointers.
-            slots_={};attempted_={};model_keys_={};rebuilds_={};layouts_={};ledger_.reset();ids_={};world_=sw;serial_=sw->serial;
+            slots_={};attempted_={};waits_={};tries_={};model_keys_={};rebuilds_={};layouts_={};ledger_.reset();ids_={};world_=sw;serial_=sw->serial;
         }
         if(!ledger_.matches(scope)) {
             for(auto& slot:slots_)if(slot)slot->retire(sw);
@@ -652,18 +659,23 @@ public:
         }
         if(!ledger_.accept(scope,admitted_peer,peer))return nullptr;
         auto& slot=slots_[peer.slot];
-        if(model_keys_[peer.slot]!=model||layouts_[peer.slot]!=layout||(model&&slot&&slot->built()&&!slot->source_matches(sw,source))) {
-            if(rebuilds_[peer.slot]>=40)return nullptr; // native SW owns neutral objects until unload; bound model changes
+        if(model_keys_[peer.slot]!=model||layouts_[peer.slot]!=layout||(slot&&slot->built()&&!slot->source_matches(sw,source)&&(model||(local==PloPoCurrent(sw)&&!source.empty()&&slot->geometry_replaced(sw,source))))) {
+            if(rebuilds_[peer.slot]>=400)return nullptr; // native SW owns neutral objects until unload; bound model changes
             if(slot){slot->final_release(sw);slot.reset();}
             ++rebuilds_[peer.slot];attempted_[peer.slot]=false;model_keys_[peer.slot]=model;layouts_[peer.slot]=layout;
         }
         if(!slot) {
-            if(attempted_[peer.slot])return nullptr;
-            attempted_[peer.slot]=true;
+            // Right after the local player was somebody else, their own body is not in the picture yet: wait for it,
+            // and try again now and then instead of leaving the friend unseen for good.
+            if(source.empty()||(attempted_[peer.slot]&&(++waits_[peer.slot]%15||tries_[peer.slot]>=40)))return nullptr;
+            attempted_[peer.slot]=true;++tries_[peer.slot];
             slot=std::make_unique<NativePuppet>();
-            if(!slot->build(sw,ids_,local,source,model))return nullptr;
+            if(!slot->build(sw,ids_,local,source,model)){slot.reset();return nullptr;}
+            tries_[peer.slot]=0;
         }
-        return slot->activate(sw,scope,peer,source)?slot.get():nullptr;
+        if(slot->activate(sw,scope,peer,source))return slot.get();
+        const char* why="scope";(void)slot->source_error(sw,source,&why);static unsigned said=0;if(said++<20)std::fprintf(stderr,"[Native puppet] cannot use slot %u: %s\n",unsigned(peer.slot),why);
+        return nullptr;
     }
     // Missing/stale visual samples are not a departure. Detach and hide but keep the
     // exact admission eligible for later fresh data. Real leave uses retire().

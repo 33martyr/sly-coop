@@ -2,6 +2,11 @@
 
 Everything in the [README](../README.md) works with two or three games on one PC, checked by automatic tests for both games.
 
+In the code, coming in R27:
+- Sly 3: Carmelita in Cops and Robbers no longer shows her line of sight and her kick streaks as plates around her.
+- Friends no longer vanish when the police turn back into Sly (Stop, or the end of a match).
+- A character no longer wears another one's paint after somebody tries many colours.
+
 New in R26:
 - DJ table, TV and mirror, in the builder (End, then K). Walk up and press Circle. The table plays the game's own songs or yours (mp3, m4a, wma, flac, wav, from the folder "DJ Music"); friends hear your song while it plays, the file stays with you. The TVs show the game's own films, the same moment for everybody. Nothing is taken from the internet: there is no YouTube.
 - Belt emblems and masks for Sly in both games, nine and six, and four effects for everybody (light, fireflies, halo, trail). All drawn by us, each in any colour.

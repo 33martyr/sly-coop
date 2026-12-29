@@ -318,7 +318,7 @@ index 825fe08..58f5b83 100644
 -ALO* PaloFindModel(int iwrec, int oid) { return static_cast<ALO*>(PloKeptFind(iwrec, oid, 0x30)); }
 +ALO* PaloFindModel(int iwrec, int oid) { return static_cast<ALO*>(PloKeptFind(iwrec, oid, S3CID(0x30))); }
 diff --git a/Sly3-Release/pcguard.cpp b/Sly3-Release/pcguard.cpp
-index 8334a6e..75d0e1f 100644
+index 8334a6e..5d52d42 100644
 --- a/Sly3-Release/pcguard.cpp
 +++ b/Sly3-Release/pcguard.cpp
 @@ -221,0 +222 @@ void SurveyGuards(SW* psw, FILE* pf)
@@ -422,24 +422,30 @@ index 8334a6e..75d0e1f 100644
 @@ -474 +475 @@ void HitGuardsNear(SW* psw, ALO* paloPlayer, const glm::vec3& pos, float r, cons
 -            ctm.nState = nState;
 +            ctm.nState = -std::abs(nState);   // (co-op) a loss, whatever sign the entry has
-@@ -671 +672 @@ void PcGuardBegin(PCCHARDEF* pdef, SW* pswKept, ALO* proot)
+@@ -626,0 +628,2 @@ void AppendPcGuardCharDefs(std::vector<PCCHARDEF>& adef)
++        // (co-op) Sly 3's Carmelita: how far she sees (8697, 8699), her kicks' streaks and her pistol's flash
++        static const int s_an0HideCarmelita3[] = {8697, 8699, 8679, 8653, 5821, -1};
+@@ -628 +631 @@ void AppendPcGuardCharDefs(std::vector<PCCHARDEF>& adef)
+-                    180.0f, 600.0f, g.oid == 122332 ? s_an0HideDimitri : s_an0Hide, s_aoidHide, s_anNone};
++                    180.0f, 600.0f, g.oid == 28 ? s_an0HideCarmelita3 : g.oid == 122332 ? s_an0HideDimitri : s_an0Hide, s_aoidHide, s_anNone};
+@@ -671 +674 @@ void PcGuardBegin(PCCHARDEF* pdef, SW* pswKept, ALO* proot)
 -            else if (c == 1 && FHasIndex(v[0], 9)) oidWalk = v[1].n;
 +            else if (c == 1 && FHasIndex(v[0], 14)) oidWalk = v[1].n;   // (co-op) Sly 3: 14 moving, 13 the directional set (Sly 2: 9 and 8)
-@@ -673 +674,3 @@ void PcGuardBegin(PCCHARDEF* pdef, SW* pswKept, ALO* proot)
+@@ -673 +676,3 @@ void PcGuardBegin(PCCHARDEF* pdef, SW* pswKept, ALO* proot)
 -            else if (c == 2 && FHasIndex(v[0], 9))
 +            else if (c == 2 && FHasIndex(v[0], 3) && oidStrike < 0) oidStrike = v[1].n;
 +            else if (c == 1 && FHasIndex(v[0], 21) && oidJump < 0) oidJump = v[1].n;
 +            else if (c == 2 && FHasIndex(v[0], 14))
-@@ -680 +683 @@ void PcGuardBegin(PCCHARDEF* pdef, SW* pswKept, ALO* proot)
+@@ -680 +685 @@ void PcGuardBegin(PCCHARDEF* pdef, SW* pswKept, ALO* proot)
 -        else if (o.eopid == S3EOPID(244) && v.size() >= 5 && FHasIndex(v[0], 8))
 +        else if (o.eopid == S3EOPID(244) && v.size() >= 5 && (FHasIndex(v[0], 13) || FHasIndex(v[0], 8)) && oidRun3 < 0)
-@@ -730 +733 @@ void PcGuardBegin(PCCHARDEF* pdef, SW* pswKept, ALO* proot)
+@@ -730 +735 @@ void PcGuardBegin(PCCHARDEF* pdef, SW* pswKept, ALO* proot)
 -                        if (LO* ptmpl = PloProxyTemplate(pswKept, pproxy, 0x4F))
 +                        if (LO* ptmpl = PloProxyTemplate(pswKept, pproxy, S3CID(0x4F)))
-@@ -747 +750 @@ void PcGuardBegin(PCCHARDEF* pdef, SW* pswKept, ALO* proot)
+@@ -747 +752 @@ void PcGuardBegin(PCCHARDEF* pdef, SW* pswKept, ALO* proot)
 -            if (LO* ptmpl = PloProxyTemplate(pswKept, p, 0x4F)) s_grt.ptmplProj = ptmpl;
 +            if (LO* ptmpl = PloProxyTemplate(pswKept, p, S3CID(0x4F))) s_grt.ptmplProj = ptmpl;
-@@ -827,0 +831,12 @@ void PcGuardAttack(ALO* paloPlayer, int ibtn)
+@@ -827,0 +833,12 @@ void PcGuardAttack(ALO* paloPlayer, int ibtn)
 +    if (iact < 0 && ibtn == 0 && g_psw)   // (co-op) one without a blow of its own shoves what is before it
 +    {
 +        static float s_tShove = -10.0f;
@@ -452,13 +458,13 @@ index 8334a6e..75d0e1f 100644
 +        HitGuardsNear(g_psw, paloPlayer, PosAloCenter(paloPlayer) + glm::vec3(std::cos(s_atk.rad), std::sin(s_atk.rad), 0.0f) * 110.0f, 60.0f, &s_tShove, 2, -10, 0);
 +        return;
 +    }
-@@ -844 +859,4 @@ void PcGuardAttack(ALO* paloPlayer, int ibtn)
+@@ -844 +861,4 @@ void PcGuardAttack(ALO* paloPlayer, int ibtn)
 -    if (!FPcPuppetPlay(a.oidAnim, false)) { s_atk.iact = -1; return; }
 +    const bool fPlays = FPcPuppetPlay(a.oidAnim, false);
 +    if (ibtn == 0 && (!fPlays || a.awin.empty()))   // (co-op) an attack with no strike of its own (or only shots): a shove at whoever stands close
 +        HitGuardsNear(g_psw, paloPlayer, PosAloCenter(paloPlayer) + glm::vec3(std::cos(s_atk.rad), std::sin(s_atk.rad), 0.0f) * 110.0f, 60.0f, &s_atk, 2, -10, 0);
 +    if (!fPlays) { s_atk.iact = -1; return; }
-@@ -1076 +1094 @@ void PcGuardFixGroups(ALO* proot)
+@@ -1076 +1096 @@ void PcGuardFixGroups(ALO* proot)
 -        if (FAloGlobShown(proot, g.n0, !(g.grfGroup & 0x800))) return;
 +        if (!g.abone.empty() && FAloGlobShown(proot, g.n0, !(g.grfGroup & 0x800))) return;   // (co-op) Sly 3: a purse or a hat alone is no body
 diff --git a/Sly3-Release/pcloader.cpp b/Sly3-Release/pcloader.cpp

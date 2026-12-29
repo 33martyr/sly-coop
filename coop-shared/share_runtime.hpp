@@ -591,6 +591,8 @@ public:
     // Carmelita, drawn over Sly by SafeHouse's own code; her model is read from her map once.
     void step_guest(SW* sw){
         static const char* test=std::getenv("S2COOP_TESTWHO");if(test){unsigned w=0,at=0;if(std::sscanf(test,"%u@%u",&w,&at)==2&&steps_==at)looks::wanted=int(w);}   // tests
+        static const char* many=std::getenv("S2COOP_TESTCOLORS");if(many){unsigned n=0,at=0;   // tests: "60@300": somebody trying sixty colours, then black
+            if(std::sscanf(many,"%u@%u",&n,&at)==2&&steps_>=at&&steps_<=at+n*3&&(steps_-at)%3==0&&looks::playing==looks::Who::sly){const unsigned k=(steps_-at)/3;const bool last=k==n;for(std::size_t i=0;i<4;++i)looks::set(i,last?looks::Tint{10,10,14,255}:looks::Tint{std::uint8_t(k*37),std::uint8_t(k*59),std::uint8_t(k*83),255});}}
         looks::guests=COOP_GUESTS;if(!sw||!looks::guests)return;
         g_fCoopGuests=looks::wanted>0||enabled();
         if(COOP_SLY3&&looks::wanted&&looks::wanted<5)looks::wanted=0;
@@ -690,7 +692,7 @@ public:
         loot::self=self_;loot::active=true;loot::send(motor,h);things::active=true;things::test(steps_,PloPoCurrent(sw));things::send(motor,h,player,now,!self_);
         fight::test_step();fight::aim([](const glm::vec3& a,const glm::vec3& b){return clear_way(a,b)>=1.f;});if(!self_)for(const auto& v:fight::waiting)cops::hit_seen(motor,0,v.target);fight::send(motor,h);cops::step(motor,h,sw,self_,now);
         if(static const char* t=std::getenv("S2COOP_TESTCNR");t)for(const char* q=t;q;q=std::strchr(q,';')?std::strchr(q,';')+1:nullptr){char what[16]{};unsigned at=0;   // tests: "cops@STEP;robbers@STEP;start@STEP"
-            if(std::sscanf(q,"%15[a-z]@%u",what,&at)==2&&at==steps_){const std::string w=what;LO* p=PloPoCurrent(sw);const bool ok=w=="key"||w=="jail"?(p&&cops::now_.round?(cops::put(p,(w=="key"?cops::vec(cops::now_.key):cops::vec(cops::now_.jail)+glm::vec3(210,0,0))),true):false):w=="start"?motor.cnr_start_match():motor.cnr_set_team(w=="cops"?cops::rules::Team::cops:cops::rules::Team::robbers);std::fprintf(stderr,"[Cops] test %s: %d\n",what,int(ok));}}
+            if(std::sscanf(q,"%15[a-z]@%u",what,&at)==2&&at==steps_){const std::string w=what;LO* p=PloPoCurrent(sw);const bool ok=w=="key"||w=="jail"?(p&&cops::now_.round?(cops::put(p,(w=="key"?cops::vec(cops::now_.key):cops::vec(cops::now_.jail)+glm::vec3(210,0,0))),true):false):w=="start"?motor.cnr_start_match():w=="stop"?(motor.cnr_stop_match(),true):motor.cnr_set_team(w=="cops"?cops::rules::Team::cops:cops::rules::Team::robbers);std::fprintf(stderr,"[Cops] test %s: %d\n",what,int(ok));}}
         step_hero(motor,sw,&h,now);step_rescue(sw,c,&h,now);step_guards(motor,*c,h,now);
 #if !COOP_SLY3
         step_clues(motor,h,now);
