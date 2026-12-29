@@ -12,6 +12,15 @@ static int bad=0,all=0;static void check(bool ok,const char* w){++all;if(!ok){++
 static std::string hex(const guard::Digest& d){std::string s;char t[3];for(auto b:d){std::snprintf(t,3,"%02x",b);s+=t;}return s;}
 template<class F> bool until(F f,int ms=3000){for(int n=0;n<ms/5;++n){if(f())return true;std::this_thread::sleep_for(std::chrono::milliseconds(5));}return false;}
 int main(){
+    {   // one friend stops reading while another goes on: what the queue refused is missing whole, all else arrives as it was sent
+        namespace n=slycoop::net;n::Host h;check(h.listen("TEST-SLOW"),"room for the slow line");n::Client slow,quick;check(slow.connect("TEST-SLOW","127.0.0.1",h.port())&&quick.connect("TEST-SLOW","127.0.0.1",h.port()),"two friends");
+        std::uint8_t a=0;check(until([&]{(void)h.poll();for(auto& e:slow.poll())if(e.kind==n::Kind::joined)a=slow.peer_id();(void)quick.poll();return a&&quick.connected();}),"both in");const std::uint8_t b=quick.peer_id();
+        const auto body=[](int t){std::vector<std::uint8_t> v(3000);for(std::size_t k=0;k<v.size();++k)v[k]=std::uint8_t(k*7+(k%19?0:t*(k%5+1))+(t*2654435761u>>(k%24)));v[0]=std::uint8_t(t);v[1]=std::uint8_t(t>>8);return v;};
+        std::vector<int> sentSlow,sentQuick,gotSlow,gotQuick;bool whole=true;const auto take=[&](n::Client& x,std::vector<int>& got){for(auto& e:x.poll())if(e.kind==n::Kind::message){const int t=e.data[0]|e.data[1]<<8;whole=whole&&e.data==body(t);got.push_back(t);}};
+        for(int t=0;t<3000;++t){const auto m=body(t);if(h.send(a,m))sentSlow.push_back(t);if(h.send(b,m))sentQuick.push_back(t);(void)h.poll();take(quick,gotQuick);}
+        check(sentSlow.size()<2900,"the slow queue did fill");check(until([&]{(void)h.poll();take(slow,gotSlow);take(quick,gotQuick);return gotSlow.size()==sentSlow.size()&&gotQuick.size()==sentQuick.size();},20000),"nothing accepted is lost");
+        for(int t=3000;t<3040;++t){if(h.send(a,body(t)))sentSlow.push_back(t);(void)h.poll();take(slow,gotSlow);}check(until([&]{(void)h.poll();take(slow,gotSlow);return gotSlow.size()==sentSlow.size();}),"and it goes on");check(whole&&gotSlow==sentSlow&&gotQuick==sentQuick,"every message whole, in order");
+        std::printf("slow friend: %zu of 3040 accepted, all whole\n",sentSlow.size());}
     const auto bytes=[](std::string_view s){return std::span(reinterpret_cast<const std::uint8_t*>(s.data()),s.size());};
     check(hex(guard::sha256(bytes("abc")))=="ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad","sha abc");
     check(hex(guard::sha256(bytes("")))=="e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","sha empty");
