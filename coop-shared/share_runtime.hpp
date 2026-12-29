@@ -13,6 +13,8 @@
 #include "loot.hpp"
 #include "things.hpp"
 #include "build.hpp"
+#include "media.hpp"
+#include "aura.hpp"
 #include "chat.hpp"
 #include "cops.hpp"
 #include "save.hpp"
@@ -276,6 +278,7 @@ class Runtime {
     static bool quiet(){return !g_transition.fPending&&g_transition.wipes!=WIPES_Out&&!jobs::busy();}
     void step_tasks(mo::Runtime& motor,const Header& h,U64 now){
         if(!quiet())return;
+        if(!self_)take_done(now);
         Tasks t;t.job=jobs::job(sw_);t.task=jobs::task(sw_);t.attempt=U16(serial_);
         jobs::each(sw_,[&](I32 oid,int state){if(t.rows.size()<max_tasks)t.rows.push_back({oid,std::int8_t(state)});});
         if(!self_){
@@ -287,12 +290,14 @@ class Runtime {
             auto old=taskPrev_.find(r.oid);
             if(old!=taskPrev_.end()&&old->second==1&&r.state>=2){
                 auto a=asked_.find(r.oid);
-                if(a==asked_.end()||a->second<r.state){++cTask_;std::fprintf(stderr,"[Share] slot=%u finished task %d\n",self_,r.oid);(void)motor.share_send(encode_done(h,{r.oid,2}));}
+                if(a==asked_.end()||a->second<r.state){++cTask_;std::fprintf(stderr,"[Share] slot=%u finished task %d\n",self_,r.oid);(void)motor.share_send(encode_done(h,{r.oid,2}));own_done_[r.oid]={host_?host_->attempt:U16(0),0,now};}
             }
             taskPrev_[r.oid]=r.state;
         }
         if(!host_||now-pullAt_<50)return;pullAt_=now;
         std::unordered_map<I32,int> mine;for(const auto& r:t.rows)mine[r.oid]=r.state;
+        // The host may have missed it, in a loading screen: say it again while they stand at that step in the same attempt.
+        for(auto& [oid,d]:own_done_)if(d.times<12&&now-d.at>2500)for(const auto& r:host_->rows)if(r.oid==oid&&r.state==1&&host_->attempt==d.attempt){d.at=now;++d.times;(void)motor.share_send(encode_done(h,{oid,2}));}
         if(!compared_){
             // A player who joins from another point of the story starts from the host's, in one reload. Playing the
             // missing steps one after the other would run every briefing and job ending on the way.
@@ -317,10 +322,17 @@ class Runtime {
         std::fprintf(stderr,"[Share] slot=%u takes the host's progress: %u steps differed, job=%d\n",self_,differ,host_->job);
         RequestWorldWarp(sw_,int(world_)-1);
     }
-    void receive_done(const Task& r,U8 from){
-        if(self_||!quiet()||NTaskStateOid(r.oid,nullptr)!=1)return;
-        (void)FRequestTaskStateOid(r.oid,2);++cTask_;
-        std::fprintf(stderr,"[Share] host: task %d finished by slot=%u, now %d\n",r.oid,from,NTaskStateOid(r.oid,nullptr));
+    // A step a friend finished. It waits while the host sits in a loading screen or has not come to that step yet.
+    struct Own{U16 attempt;int times;U64 at;};std::unordered_map<I32,Own> own_done_;
+    struct Done{U8 from;U64 at;};std::unordered_map<I32,Done> done_;
+    void receive_done(const Task& r,U8 from,U64 now){static int deaf=std::getenv("S2COOP_TESTDEAF")?std::atoi(std::getenv("S2COOP_TESTDEAF")):0;if(deaf>0){--deaf;std::fprintf(stderr,"[Share] test: missed that task %d was finished\n",r.oid);return;}if(!self_&&done_.size()<64)done_[r.oid]={from,now};}
+    void take_done(U64 now){
+        for(auto i=done_.begin();i!=done_.end();){const int is=NTaskStateOid(i->first,nullptr);
+            if(is>=2||is<-1||now-i->second.at>45000){i=done_.erase(i);continue;}
+            if(is!=1){++i;continue;}
+            (void)FRequestTaskStateOid(i->first,2);++cTask_;
+            std::fprintf(stderr,"[Share] host: task %d finished by slot=%u, now %d (after %llu ms)\n",i->first,i->second.from,NTaskStateOid(i->first,nullptr),static_cast<unsigned long long>(now-i->second.at));
+            done_.erase(i);return;}   // one at a time: the next step opens first
     }
     // One game places the patrols of an area. Other modes use the same switch, so only undo our own.
     void pause(bool on){if(on&&!g_fSpawnersPaused)g_fSpawnersPaused=paused_=true;else if(!on&&paused_)g_fSpawnersPaused=paused_=false;}
@@ -328,7 +340,7 @@ class Runtime {
         if(!world_gone&&sw_&&sw_==g_psw&&sw_->serial==serial_)for(auto& [id,e]:guards_)if(e.owner!=self_&&!e.dead&&live(e.lo))to_local(e,0);
         lastSeen_={};cops::reset();loot::active=false;loot::reset();things::active=false;things::reset();
         guards_.clear();byLo_.clear();retry_.clear();heard_={};heroes_={};sentHero_=0;lives_={};lifeAt_=0;near_=-1;baseline_.reset();sentClues_.reset();sentTasks_.reset();host_.reset();
-        taskPrev_.clear();asked_.clear();compared_=false;grouped_=false;pause(false);sw_=nullptr;serial_=world_=0;
+        taskPrev_.clear();asked_.clear();done_.clear();own_done_.clear();compared_=false;grouped_=false;pause(false);sw_=nullptr;serial_=world_=0;
     }
     // A host playing a job can restart it or enter another map. Its guests go along.
     void follow(mo::Runtime& motor,SW* sw,U64 now){
@@ -435,6 +447,7 @@ public:
         fight::pad();
         button_=(g_joyps2.grfbtn&0x20)!=0&&(g_grfjoyt&2);
         if(near_>=0&&button_)SetJoyPs2BtnHandled(&g_joyps2,0x20);
+        else if(media::near_>=0&&!build::open){static bool held=false;if(button_&&!held)media::asked=media::near_;held=button_;if(button_)SetJoyPs2BtnHandled(&g_joyps2,0x20);}   // the DJ table, a TV, the mirror
     }
     bool fallen(ACTOR* a){
         if(!enabled()||!motor_||!g_psw||a!=actor(g_psw)||restart_)return false;
@@ -453,7 +466,18 @@ public:
         return true;
     }
     // Watching a friend: around them by the right stick, nearer when a wall is in the way.
+    bool dressOn_{};float dressTurn_{};
+    // In the Customize page the camera stands in front of the player, who shows beside the menu.
     void camera(CAMERA& cam){
+        if(looks::dressing&&g_psw&&!FMenuShown()&&!g_transition.fPending)if(LO* p=PloPoCurrent(g_psw)){
+            const auto* a=dynamic_cast<ALO*>(p);const XF* root=a?things::root_of(a):nullptr;if(root){
+                const glm::vec3 at=PosLoWorld(p)+glm::vec3(0,0,6);glm::vec3 f(root->matWorld[0]);f.z=0;const float l=glm::length(f);f=l>.01f?f/l:glm::vec3(1,0,0);
+                // Straight ahead when there is room; else from the side that has it (a mirror, a wall).
+                const auto turned=[&](float a){return glm::vec3(f.x*std::cos(a)-f.y*std::sin(a),f.x*std::sin(a)+f.y*std::cos(a),0);};
+                if(!dressOn_){dressOn_=true;dressTurn_=0;float best=0;for(float a:{0.f,.45f,-.45f,.9f,-.9f,1.4f,-1.4f,2.2f,-2.2f}){const float k=std::min({clear_way(at,at+turned(a)*330.f),clear_way(at,at+turned(a+.3f)*300.f),clear_way(at,at+turned(a-.3f)*300.f)});if(k>best+.12f)best=k,dressTurn_=a;}}
+                f=turned(dressTurn_);const float d=std::max(110.f,330.f*clear_way(at,at+f*330.f)-20.f);
+                cam.fMat=false;cam.pos=at+f*d+glm::vec3(0,0,14);cam.yaw=glm::degrees(std::atan2(-f.y,-f.x))+16.f;cam.pitch=-3.f;cam.fovY=50.f;return;}}
+        dressOn_=false;
         if(rescue_.me().state!=Stand::out||watch_<0||!motor_||still())return;
         const auto o=peer_pos(*motor_,U8(watch_));if(!o)return;
         const glm::vec3 at=*o+glm::vec3(0.f,0.f,90.f);const float dt=std::clamp(g_clock.dt,0.f,.1f);
@@ -467,7 +491,7 @@ public:
         cam.fMat=false;cam.pos=camAt_-d*camDist_;cam.yaw=camYaw_;cam.pitch=camPitch_;cam.fovY=50.f;
     }
     void draw(const CAMERA& view,int width,int height){
-        if(sw_==g_psw||buildSw_==g_psw)if(!FMenuShown()&&width>0&&height>0){bool lights=build::open;for(const auto& [id,b]:build::list)lights|=b.o.kind==build::Kind::light;if(lights&&g_display.uiScale.x>0&&g_display.uiScale.y>0){build::glow(view,[](const glm::vec3& a,const glm::vec3& b){return clear_way(a,b);});g_hud.Flush(width,height);}build::text(width,height,mo::bus::steady_ms());}
+        if(sw_==g_psw||buildSw_==g_psw)if(!FMenuShown()&&width>0&&height>0){bool lights=build::open;for(const auto& [id,b]:build::list)lights|=b.o.kind==build::Kind::light;if(lights&&g_display.uiScale.x>0&&g_display.uiScale.y>0){build::glow(view,[](const glm::vec3& a,const glm::vec3& b){return clear_way(a,b);});g_hud.Flush(width,height);}aura::draw(view,mo::bus::steady_ms(),[](const glm::vec3& a,const glm::vec3& b){return clear_way(a,b);});g_hud.Flush(width,height);build::text(width,height,mo::bus::steady_ms());if(!looks::dressing)media::text(width,height,mo::bus::steady_ms());}
         if(!sw_||sw_!=g_psw||!motor_||still()||FMenuShown()||width<1||height<1||g_display.uiScale.x<=0||g_display.uiScale.y<=0)return;
         cops::draw(motor_->cnr_snapshot(),self_,view,width,height,mo::bus::steady_ms(),[](const glm::vec3& a,const glm::vec3& b){return clear_way(a,b);});
         const Life& me=rescue_.me();const auto* c=motor_->context();if(!c)return;
@@ -579,15 +603,28 @@ public:
         if(have==want||(have>2&&have!=guestAsked_)||sw!=g_psw||g_transition.fPending)return;
         const U64 now=mo::bus::steady_ms();if(now<guestAt_)return;guestAt_=now+1000;guestAsked_=want;RequestPcCharPuppet(sw,want);std::fprintf(stderr,"[Share] plays as %d\n",want);
     }
-    U64 guestAt_{};int guestAsked_=-1;SW* buildSw_{};U32 buildSerial_{};bool buildIn_{};
+    U64 guestAt_{};int guestAsked_=-1;SW* buildSw_{};U32 buildSerial_{};bool buildIn_{};unsigned layoutAt_{};
+    void step_auras(mo::Runtime& motor,SW* sw,const LO* p,const slycoop::bus05469::SessionContext* c){
+        static SW* in=nullptr;static U32 serial=0;if(in!=sw||serial!=sw->serial){aura::forget();in=sw;serial=sw->serial;}
+        if(static const char* t=std::getenv("S2COOP_TESTAURA");t){static bool did=false;if(!did){did=true;int k=0;unsigned rgb=0;std::sscanf(t,"%d,%x",&k,&rgb);looks::file.clear();looks::aura=std::uint8_t(k);if(rgb)looks::aura_tint={std::uint8_t(rgb>>16),std::uint8_t(rgb>>8),std::uint8_t(rgb),255};}}   // tests
+        const U64 now=mo::bus::steady_ms();const unsigned me=c&&c->self?c->self.slot:8u;
+        for(unsigned s=0;s<aura::who.size();++s){
+            if(s==me){if(p&&!g_transition.fPending)aura::put(s,PosLoWorld(const_cast<LO*>(p)),looks::aura,looks::aura_tint,now);else aura::gone(s);}
+            else if(s<max_slots&&c&&c->peers[s]&&looks::friends[s].aura){if(const auto o=peer_pos(motor,U8(s)))aura::put(s,*o,looks::friends[s].aura,looks::friends[s].aura_tint,now);else aura::gone(s);}
+            else if(aura::who[s].here)aura::gone(s);}
+    }
     // The builder works alone too. Joining somebody's room shows their things instead.
     void step_build(mo::Runtime& motor,SW* sw){
-        if(!sw)return;if(sw!=buildSw_||sw->serial!=buildSerial_){build::reset(sw,true);buildSw_=sw;buildSerial_=sw->serial;}
+        if(!sw)return;if(sw!=buildSw_||sw->serial!=buildSerial_){build::reset(sw,true);buildSw_=sw;buildSerial_=sw->serial;layoutAt_=90;}
         const auto* c=motor.context();const bool in=enabled()&&c&&c->self&&motor.share_ready(sw);if(in&&!buildIn_&&c->self.slot)build::reset(sw,false);buildIn_=in;
         build::self=in?U8(c->self.slot):U8(0);build::world=g_transition.iwrecCur;const Header h{Type::clues,build::self,in?c->world:1u,in?c->self.world_epoch:1u};
         const glm::vec3 d(g_cm.mat[0]);const float l=std::hypot(d.x,d.y);
-        if(static const char* t=std::getenv("S2COOP_TESTBUILD");t)build::test(t,steps_);
+        if(static const char* t=std::getenv("S2COOP_TESTBUILD");t){static unsigned alone=0;++alone;build::test(t,in?steps_:alone);}
+        build::floor_at=[](const glm::vec3& q){const auto a=q+glm::vec3(0,0,30.f);const float k=clear_way(a,a-glm::vec3(0,0,900.f));return k>=1.f?q.z-75.f:a.z-900.f*k;};
         LO* p=PloPoCurrent(sw);build::step(in?&motor:nullptr,in?&h:nullptr,sw,p&&!g_transition.fPending?p:nullptr,l>.01f?glm::vec3(d.x/l,d.y/l,0):glm::vec3(1,0,0),mo::bus::steady_ms(),!build::self);
+        step_auras(motor,sw,p,in?c:nullptr);
+        if(layoutAt_&&p&&!g_transition.fPending&&!--layoutAt_&&build::list.empty()&&(in?!build::self:!motor.has_room()))build::bring(mo::bus::steady_ms(),false);
+        media::step(in?&motor:nullptr,in?&h:nullptr,sw,p&&!g_transition.fPending?p:nullptr,mo::bus::steady_ms(),build::self,[c,in](U8 s){return in&&s<max_slots&&c->peers[s];});
     }
     void step(mo::Runtime& motor,SW* sw){
         save::step(sw);
@@ -597,9 +634,7 @@ public:
         if(sw)if(auto w=who_is(PloPoCurrent(sw));w!=looks::Who::none){
             if(const auto g=looks::who_of(IdefPcCharPuppet());w==looks::Who::sly&&g!=looks::Who::none)w=g;looks::playing=w;}
         if(static const char* t=std::getenv("S2COOP_TESTOUTFIT");t){static looks::Who done=looks::Who::none;if(looks::playing!=done&&looks::playing!=looks::Who::none){done=looks::playing;looks::file.clear();looks::wear_outfit(std::atoi(t));}}   // tests
-#if !COOP_SLY3
         dual::way=&clear_way;dual::step(motor,sw);
-#endif
         step_guest(sw);step_build(motor,sw);motor.roaming(sw&&jobs::job(sw)<0&&hostJob_<0);
         if(!enabled())return;
         const U64 now=mo::bus::steady_ms();const auto* c=motor.context();motor_=&motor;
@@ -639,10 +674,12 @@ public:
             else if(U8(g->type)==things::broke_type){if(auto v=things::broke(m.data)){if(!self_)(void)motor.share_relay(g->origin,m.data);things::receive(*v);}}
             else if(U8(g->type)==build::put_type){if(auto v=build::put(m.data)){if(!self_)(void)motor.share_relay(g->origin,m.data);build::receive(sw,*v);}}
             else if(U8(g->type)==build::drop_type){if(auto v=build::dropped(m.data)){if(!self_)(void)motor.share_relay(g->origin,m.data);build::drop(sw,*v);}}
+            else if(U8(g->type)==media::state_type){if(auto v=media::state(m.data)){if(!self_)(void)motor.share_relay(g->origin,m.data);media::receive(*v,g->origin,self_,now);}}
+            else if(U8(g->type)==media::sound_type){if(auto v=media::sound(m.data)){if(!self_)(void)motor.share_relay(g->origin,m.data);media::receive(*v,g->origin);}}
             else if(U8(g->type)==things::burst_type){if(auto v=things::burst(m.data)){if(!self_)(void)motor.share_relay(g->origin,m.data);things::receive(*v);}}
             else if(U8(g->type)==loot::picked_type){if(auto v=loot::picked(m.data)){if(!self_)(void)motor.share_relay(g->origin,m.data);loot::receive(*v);}}
             else if(U8(g->type)==chat::type){if(auto v=chat::decode(m.data)){if(!self_)(void)motor.share_relay(g->origin,m.data);if(v->kind==chat::Kind::say)std::fprintf(stderr,"[Chat] slot=%u says %zu letters\n",g->origin,v->text.size());chat::room.receive(*v,g->origin,now);}}
-            else if(g->type==Type::task_done){if(auto v=task_done(m.data);v&&OpenShareProgress())receive_done(*v,g->origin);}
+            else if(g->type==Type::task_done){if(auto v=task_done(m.data);v&&OpenShareProgress())receive_done(*v,g->origin,now);}
         }
         if(const auto me=looks::own();lookSent_!=me||now-lookAt_>=3000)if(motor.share_send(looks::encode(h,me))){lookSent_=me;lookAt_=now;}
         step_chat(motor,*c,h,now);

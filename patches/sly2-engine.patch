@@ -36,6 +36,20 @@
 +    }
 +    return any;
 +}
+--- a/Sly2-Release/cmworld.cpp
++++ b/Sly2-Release/cmworld.cpp
+@@ -721,0 +722,11 @@
++}
++
++// (co-op) before the old world goes: its camera objects and zones were kept by address until the new one had loaded, and a
++// new object at the same address then switched a camera that was gone (a crash in CPFOLLOW::Activate while loading)
++void OpenCmForget()
++{
++    ResetCm(&g_cm);
++    InitCm(&g_cm);
++    s_mpcmobj.clear();
++    s_mpzone.clear();
++    s_mpvol.clear();
 --- a/Sly2-Release/damage.cpp
 +++ b/Sly2-Release/damage.cpp
 @@ -2,0 +3 @@
@@ -138,42 +152,43 @@
 @@ -788,0 +828,2 @@
 +        openMotor.pump(); // heartbeat before menu/debug/cutscene early returns
 +        slycoop::esc05469::before_step(psw.get());
-@@ -810,0 +852,2 @@
+@@ -810,0 +852,3 @@
 +            openMotor.mission_before_world();
 +        openPresence.puppetRetireWorld(psw.get()); // detach before engine destroys old SW
-@@ -869,0 +913 @@
++            { void OpenCmForget(); OpenCmForget(); }   // (co-op, cmworld.cpp)
+@@ -869,0 +914 @@
 +        openShare.pad();
-@@ -874,0 +919 @@
+@@ -874,0 +920 @@
 +            slycoop::esc05469::pump(slycoop::esc05469::PumpPoint::debug_return);
-@@ -1701,0 +1747,6 @@
+@@ -1701,0 +1748,6 @@
 +        openMotor.step(psw.get(), g_clock.dt);
 +        openMotor.mission_step(psw.get());
 +        openShare.step(openMotor,psw.get());
 +        (void)openWorld.observe_step(openMotor,psw.get(),slycoop::bus05469::steady_ms());
 +        openPresence.puppetPrune(psw.get());
 +        slycoop::esc05469::pump(slycoop::esc05469::PumpPoint::after_step);
-@@ -1821 +1872 @@
+@@ -1821 +1873 @@
 -                UpdateSceneFromSw(scene, apalo, s_fDrawAllStep ? nullptr : psw.get());
 +                UpdateScenePosed(scene, apalo, s_fDrawAllStep ? nullptr : psw.get());
-@@ -1894 +1945 @@
+@@ -1894 +1946 @@
 -                UpdateSceneFromSw(scene, apalo, psw.get());
 +                UpdateScenePosed(scene, apalo, psw.get());
-@@ -2000 +2051 @@
+@@ -2000 +2052 @@
 -                UpdateSceneFromSw(scene, apalo, s_fDrawAll0 ? nullptr : psw.get());
 +                UpdateScenePosed(scene, apalo, s_fDrawAll0 ? nullptr : psw.get());
-@@ -2045,0 +2097 @@
+@@ -2045,0 +2098 @@
 +            OpenDualPose();openPresence.captureAvatars(psw.get(),scene,apalo);OpenDualPoseBack();
-@@ -2084,0 +2137 @@
+@@ -2084,0 +2138 @@
 +            openShare.camera(cam);
-@@ -2191 +2244 @@
+@@ -2191 +2245 @@
 -                else RenderScene(scene, cam, opts);
 +                else openPresence.renderAvatars(scene,cam,opts,!fVr);
-@@ -2196 +2249 @@
+@@ -2196 +2250 @@
 -                if (!fEyes && !fVr) openPresence.draw(cam, g_gl.renderWidth, g_gl.renderHeight);
 +                if (!fEyes && !fVr) { openPresence.draw(cam, g_gl.renderWidth, g_gl.renderHeight); openShare.draw(cam, g_gl.renderWidth, g_gl.renderHeight); }
-@@ -2202,0 +2256 @@
+@@ -2202,0 +2257 @@
 +                openRoomUi.draw(g_gl.renderWidth, g_gl.renderHeight, !fEyes && !fVr);
-@@ -2365,0 +2420 @@
+@@ -2365,0 +2421 @@
 +    openPresence.puppetRetireWorld(psw.get());
 --- a/Sly2-Release/guard.cpp
 +++ b/Sly2-Release/guard.cpp
@@ -727,7 +742,7 @@
 +        static unsigned samples=0;
 +        if (++samples==1 || samples%120==0) std::fprintf(stderr,
 +            "[Avatar renderer] accepted groups=%u skinned=%u\n",openDraws,openSkins);
-@@ -5326,0 +5600,17 @@
+@@ -5326,0 +5600,25 @@
 +                    if (s_openDumpSlyParts) OpenAvatarDumpPart(rec.psgs, int(rec.iglob), isub, sub.pshd->id, s_astate[base.istate].tex, geom.posCenter, base.count);
 +                    if (rec.psgs && !s_openHiddenOids.empty() && s_openHiddenOids.count(rec.psgs->oid)) continue;
 +                    if (rec.psgs && !s_openOidBind.empty()) {
@@ -737,6 +752,14 @@
 +                            if (nt && nt != origTex) { DSTATE stT = s_astate[base.istate]; stT.tex = nt; base.istate = IstateOf(stT); }
 +                        }
 +                    }
++                    if (rec.psgs && !s_coopScreenOid.empty())   // (co-op) our own things: a TV's film
++                        if (const auto itS = s_coopScreenOid.find(rec.psgs->oid); itS != s_coopScreenOid.end())
++                            if (const GLuint t1 = CoopScreenTex(itS->second); t1 && t1 != s_astate[base.istate].tex)
++                            {
++                                DSTATE stP = s_astate[base.istate];
++                                stP.tex = t1;
++                                base.istate = IstateOf(stP);
++                            }
 +                    if (rec.psgs && !s_coopOid.empty())   // (co-op) a player's colours
 +                        if (const auto itP = s_coopOid.find(rec.psgs->oid); itP != s_coopOid.end() && s_coopStyle[size_t(itP->second)].fAny)
 +                            if (const GLuint t0 = s_astate[base.istate].tex, t1 = CoopPaintedTex(itP->second, t0); t1 != t0)
@@ -745,9 +768,9 @@
 +                                stP.tex = t1;
 +                                base.istate = IstateOf(stP);
 +                            }
-@@ -6488,0 +6779 @@
+@@ -6488,0 +6787 @@
 +                    if (cmd.prec->psgs && !s_openHiddenOids.empty() && s_openHiddenOids.count(cmd.prec->psgs->oid)) break;
-@@ -6517,0 +6809 @@
+@@ -6517,0 +6817 @@
 +            if (cmd.prec->psgs && !s_openHiddenOids.empty() && s_openHiddenOids.count(cmd.prec->psgs->oid)) break;
 --- a/Sly2-Release/shop.cpp
 +++ b/Sly2-Release/shop.cpp

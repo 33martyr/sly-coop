@@ -2,6 +2,17 @@
 
 Everything in the [README](../README.md) works with two or three games on one PC, checked by automatic tests for both games.
 
+In the code, coming in R26:
+- DJ table, TV and mirror, in the builder (End, then K). Walk up and press Circle. The table plays the game's own songs or yours (mp3, m4a, wma, flac, wav, from the folder "DJ Music"); friends hear your song while it plays, the file stays with you. The TVs show the game's own films, the same moment for everybody. Nothing is taken from the internet: there is no YouTube.
+- Belt emblems and masks for Sly in both games, nine and six, and four effects for everybody (light, fireflies, halo, trail). All drawn by us, each in any colour.
+- Open rooms: a host may turn on "Let everybody join" in the launcher; the room is then in a list that everybody can search from Join a room. Off unless you turn it on. Strangers see your name, and you and they can see each other's internet address. Tested with a pretend message board only.
+- What you build and keep with F6 comes back by itself the next time the map starts.
+- The F4 page to change your look works again: in R21 to R25 it showed no rows. The camera now stands in front of you while you choose.
+- Sly 3: dual canes, with their shop and their switch in the gadget menu, as in Sly 2.
+- Sly 3: free roam keeps coins, loot and gadgets.
+- A rare crash while a map loads again, after somebody falls, is gone: SafeHouse kept cameras of the old map until the new one was in.
+- A finished mission step reaches friends whose message was lost. The end of a mission shows for everybody, whoever finishes it, tested in both games.
+
 New in R25:
 - One code to join: no address, no port, nothing to install. The connection goes straight between the players and is sealed. Radmin VPN and Hamachi are used by themselves when they are open. Tested on one PC with pretend routers and lost packets, and once with the real message service; not yet between two homes.
 - About seven times less data: a player's pose takes some 450 bytes instead of 3300, without loss.
@@ -29,7 +40,6 @@ Fixed in R21:
 - A guard you are dealing with no longer disappears when the connection stutters or the host looks away.
 
 ## Still missing compared with the original mod
-- Belt logos, masks, clothing shop.
-- DJ table and TVs. Public room list on the internet (the list covers the home network only).
-- One mission end for everybody.
+Some of these are in the code already and come with R26, see above.
+- YouTube on the TVs. A shop where clothes cost coins: here every outfit, colour, emblem and mask is free, in F4 or at a mirror.
 - Never tried: two real PCs, internet play between two homes.

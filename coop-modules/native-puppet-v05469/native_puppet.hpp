@@ -603,13 +603,16 @@ public:
     void collect_part_oids(std::vector<std::pair<OID,OID>>& out) const {
         for(const auto& p:parts_)if(p.own)out.emplace_back(p.own->oid,p.source?p.source->oid:-1);
     }
+    bool joint(int tag,glm::mat4& m) const {   // the innermost of that number
+        if(!active_||!ready_||!source_root_)return false;bool has=false;for(const auto& j:joints_)if(j.source_owner==source_root_&&j.own&&j.own->tag==tag&&(j.own->kind==6||j.own->kind==13)){m=j.own->matWorld;has=true;}return has;
+    }
     bool hand_transforms(glm::mat4& right,glm::mat4& left) const {
         if(!active_||!ready_||!source_root_)return false;
         bool hasR=false,hasL=false;
         for(const auto& j:joints_){
             if(j.source_owner!=source_root_||!j.own)continue;
-            if(!hasR&&((j.own->tag==12&&j.own->kind==12)||j.source_index==36)){right=j.own->matWorld;hasR=true;}
-            else if(!hasL&&((j.own->tag==13&&j.own->kind==12)||j.source_index==29)){left=j.own->matWorld;hasL=true;}
+            if(!hasR&&((j.own->tag==36&&j.own->kind==12)||j.source_index==34)){right=j.own->matWorld;hasR=true;}
+            else if(!hasL&&((j.own->tag==37&&j.own->kind==12)||j.source_index==29)){left=j.own->matWorld;hasL=true;}
         }
         return hasR&&hasL;
     }

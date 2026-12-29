@@ -2,9 +2,11 @@
 // Copyright (c) 2026 Sly2 Open Co-op contributors
 #pragma once
 // Original overlay/navigation model, independent of engine rendering or sockets.
+#include "coop-shared/media_menu.hpp"
 #include "../lobby-menu-v05469/bus_adapter.hpp"
 #include "../cops-robbers-v05469/rules.hpp"
 #include "coop-shared/looks.hpp"
+#include "coop-shared/adorn_shapes.hpp"
 #include "coop-shared/chat.hpp"
 #include <algorithm>
 #include <array>
@@ -20,10 +22,10 @@ namespace slycoop::roomui05469 {
 namespace lb=slycoop::lobby05469;
 namespace sb=slycoop::bus05469;
 using U8=std::uint8_t;using U16=std::uint16_t;using U32=std::uint32_t;using U64=std::uint64_t;
-enum class Page:U8 {main,roster,options,customize,cnr};
+enum class Page:U8 {main,roster,options,customize,cnr,songs,films};
 enum class RowId:U8 {
     code,address,port,lan,host,join,roster,options,cancel,leave,close,back,name_tags,pvp,editor,role_mode,
-    customize,cnr,cust_region,cust_color,cust_strength,cust_reset,cust_dual_canes,cnr_cop,cnr_robber,cnr_spectate,cnr_start,cnr_stop,kick,ban,play_as,outfit,wardrobe,wardrobe_take,wardrobe_keep
+    customize,cnr,cust_region,cust_color,cust_strength,cust_reset,cust_dual_canes,cnr_cop,cnr_robber,cnr_spectate,cnr_start,cnr_stop,kick,ban,play_as,outfit,emblem,emblem_color,mask,mask_color,wardrobe,wardrobe_take,wardrobe_keep,media_item,media_stop,media_folder,aura,aura_color
 };
 enum class EditField:U8 {none,code,address,port};
 enum class Tone:U8 {normal,dim,highlight,warning};
@@ -39,6 +41,7 @@ struct View {
     std::vector<std::string> facts{};
     std::vector<Row> rows{};
     unsigned selected{},top{};
+    bool narrow{};   // leaves the right half free, to see the player
     std::string hint{},error{};
 };
 struct CnrAction {
@@ -278,18 +281,32 @@ class Panel {
             }
             r.push_back({RowId::back,"Back",true});return r;
         }
+        if(page_==Page::songs||page_==Page::films){
+            const bool f=page_==Page::films;const auto now=media::menu_now(f);r.push_back({RowId::media_stop,now.empty()?(f?"No film is on":"No song is on"):"Stop: "+now,!now.empty()});
+            const auto list=media::menu_list(f);for(std::size_t i=0;i<list.size()&&i<240;++i)r.push_back({RowId::media_item,list[i],true,U8(i)});
+            if(!f)r.push_back({RowId::media_folder,"Open the folder for my own songs",true});return r;
+        }
         if(page_==Page::customize&&painted()){
             const auto p=paint::parts(looks::playing);if(paint_part_>p.size())paint_part_=0;
             const auto now=looks::get(paint_part_);unsigned pre=0,str=0;read_tint(now,pre,str);
             if(looks::guests&&(looks::playing==paint::Who::sly||looks::playing>=paint::Who::carmelita))r.push_back({RowId::play_as,std::string("Play as: ")+looks::guest_name(),true});
             {const int o=looks::outfit();r.push_back({RowId::outfit,std::string("Outfit: ")+(o<0?"My own mix":o==0?"Original":paint::outfits[o-1].name),true});}
             r.push_back({RowId::cust_region,std::string("Part: ")+(paint_part_<p.size()?p[paint_part_].label:"Name marker"),true});
-            r.push_back({RowId::cust_color,std::string("Color: ")+(now.strength?kPresets[pre].name:"Original"),true});
+            r.push_back({RowId::cust_color,std::string("Color: ")+(!now.strength?"Original":pre?kPresets[pre].name:"As the outfit"),true});
             r.push_back({RowId::cust_strength,"Color strength: "+std::to_string(now.strength?unsigned(kStrengths[str])*100u/255u:0u)+"%",now.strength!=0});
             r.push_back({RowId::cust_reset,"Original colors again",true});
+            if(looks::playing==paint::Who::sly){   // the belt and the face
+                const auto tint=[&](const paint::Tint& t){unsigned c=0,q=0;read_tint(t,c,q);return std::string(t.strength?kPresets[c].name:"Gold");};
+                r.push_back({RowId::emblem,std::string("Belt emblem: ")+adorn::emblems[looks::emblem<adorn::emblem_count?looks::emblem:0],true});
+                if(looks::emblem)r.push_back({RowId::emblem_color,"Emblem color: "+tint(looks::emblem_tint),true});
+                r.push_back({RowId::mask,std::string("Mask: ")+adorn::masks[looks::mask<adorn::mask_count?looks::mask:0],true});
+                if(looks::mask)r.push_back({RowId::mask_color,"Mask color: "+tint(looks::mask_tint),true});
+            }
+            {const auto& t=looks::aura_tint;unsigned c=0,q=0;if(t.strength)read_tint(t,c,q);r.push_back({RowId::aura,std::string("Effect: ")+looks::auras[looks::aura],true});if(looks::aura)r.push_back({RowId::aura_color,std::string("Effect color: ")+(c?kPresets[c].name:"Gold"),true});}
             r.push_back({RowId::wardrobe,"Wardrobe place: "+std::to_string(looks::place+1)+" of 3"+(looks::kept()?"":" (empty)"),true});
             r.push_back({RowId::wardrobe_take,"Wear what is kept there",looks::kept()});
             r.push_back({RowId::wardrobe_keep,"Keep these clothes there",true});
+            r.push_back({RowId::back,"Back",true});return r;
         }else if(page_==Page::customize){
             const unsigned rp=region_preset_[cust_region_];
             const unsigned pct=(rp==0)?0u:unsigned(kStrengths[region_strength_[cust_region_]])*100u/255u;
@@ -372,6 +389,10 @@ class Panel {
         case RowId::cust_region:if(painted()){const unsigned n=unsigned(paint::parts(looks::playing).size())+1u;paint_part_=(paint_part_+(back_?n-1u:1u))%n;break;}cust_region_=(cust_region_+1u)%unsigned(kRegions.size());break;
         case RowId::cust_color:if(painted()){const auto t=looks::get(paint_part_);unsigned pre=0,str=3;if(t.strength)read_tint(t,pre,str);if(!str)str=3;pre=(pre+(back_?unsigned(kPresets.size())-1u:1u))%unsigned(kPresets.size());set_tint(pre,str);break;}if(!out_){region_preset_[cust_region_]=(region_preset_[cust_region_]+1u)%unsigned(kPresets.size());emit_appearance();}break;
         case RowId::cust_strength:if(painted()){const auto t=looks::get(paint_part_);unsigned pre=0,str=0;if(t.strength){read_tint(t,pre,str);set_tint(pre,(str+1u)%unsigned(kStrengths.size()));}break;}if(!out_){region_strength_[cust_region_]=(region_strength_[cust_region_]+1u)%unsigned(kStrengths.size());emit_appearance();}break;
+        case RowId::emblem:looks::emblem=std::uint8_t((looks::emblem+(back_?adorn::emblem_count-1:1))%adorn::emblem_count);++looks::revision;looks::save();break;
+        case RowId::mask:looks::mask=std::uint8_t((looks::mask+(back_?adorn::mask_count-1:1))%adorn::mask_count);++looks::revision;looks::save();break;
+        case RowId::aura:looks::aura=std::uint8_t((looks::aura+(back_?looks::aura_count-1:1))%looks::aura_count);++looks::revision;looks::save();break;
+        case RowId::emblem_color:case RowId::mask_color:case RowId::aura_color:{auto& t=id==RowId::aura_color?looks::aura_tint:id==RowId::mask_color?looks::mask_tint:looks::emblem_tint;unsigned c=0,q=0;if(t.strength)read_tint(t,c,q);c=(c+(back_?unsigned(kPresets.size())-1u:1u))%unsigned(kPresets.size());t=c?paint::Tint{kPresets[c].r,kPresets[c].g,kPresets[c].b,255}:paint::Tint{};++looks::revision;looks::save();break;}
         case RowId::cust_reset:if(painted()){looks::clear();break;}if(!out_){region_preset_.fill(0);region_strength_.fill(3);emit_appearance();}break;
         case RowId::cust_dual_canes:if(!out_){dual_canes_=!dual_canes_;emit_appearance();}break;
         case RowId::cnr_cop:if(!out_)out_=Command{Command::Kind::cnr_action,{},{},{},CnrAction{CnrAction::Kind::set_team,cnr05469::Team::cops}};break;
@@ -379,6 +400,9 @@ class Panel {
         case RowId::cnr_spectate:if(!out_)out_=Command{Command::Kind::cnr_action,{},{},{},CnrAction{CnrAction::Kind::set_team,cnr05469::Team::none}};break;
         case RowId::cnr_start:if(!out_)out_=Command{Command::Kind::cnr_action,{},{},{},CnrAction{CnrAction::Kind::start,cnr05469::Team::none}};break;
         case RowId::cnr_stop:if(!out_)out_=Command{Command::Kind::cnr_action,{},{},{},CnrAction{CnrAction::Kind::stop,cnr05469::Team::none}};break;
+        case RowId::media_item:media::menu_pick(page_==Page::films,int(slot));show(false);break;
+        case RowId::media_stop:media::menu_pick(page_==Page::films,-1);show(false);break;
+        case RowId::media_folder:media::menu_folder();break;
         case RowId::back:return_main();break;
         case RowId::close:show(false);break;
         default:
@@ -409,6 +433,13 @@ public:
     bool limited_proximity_allowed()const noexcept{return proximity_gate()==lb::Gate::allowed;}
     bool visible()const noexcept{return menu_.visible();}
     bool editing()const noexcept{return edit_!=EditField::none;}
+    void open_at(int kind){return_main();page_=kind==4?Page::songs:kind==5?Page::films:Page::customize;selected_=top_=0;show(true);if(kind!=6&&rows().size()>1)selected_=1;}   // walked up to a DJ table, a TV or the mirror
+    bool dressing()const noexcept{return visible()&&page_==Page::customize;}
+    void test_customize(unsigned row){show(true);page_=Page::customize;selected_=row;top_=row>7?row-7:0;}   // tests
+    void test_press(const char* what,int times){   // tests: the same as pressing Enter on that row
+        for(int n=0;n<times;++n){show(true);page_=Page::customize;const auto r=rows();bool hit=false;for(unsigned i=0;i<r.size();++i)if(r[i].label.rfind(what,0)==0&&r[i].selectable){selected_=i;select(r[i].id,r[i].slot);hit=true;break;}
+            std::fprintf(stderr,"[Menu] %s: %s\n",what,hit?"chosen":"not in the menu");}
+        for(const auto& r:rows())std::fprintf(stderr,"[Menu] row %s%s\n",r.label.c_str(),r.selectable?"":" (grey)");show(false);}
     void show(bool open){
         if(!open)end_edit(false);
         menu_.show(open);if(open)clamp();
@@ -431,14 +462,14 @@ public:
             if(in.typed)append(in.typed);
             return;
         }
-        if(in.back){if(page_!=Page::main)return_main();else show(false);return;}
+        if(in.back){if(page_==Page::songs||page_==Page::films)show(false);else if(page_!=Page::main)return_main();else show(false);return;}
         const auto r=rows();if(r.empty())return;
         if(in.up&&!in.down)selected_=(selected_+static_cast<unsigned>(r.size())-1)%static_cast<unsigned>(r.size());
         if(in.down&&!in.up)selected_=(selected_+1)%static_cast<unsigned>(r.size());
         clamp();
         if(in.up||in.down)ask_slot_=0;
         // Left and right turn through colours, outfits and parts.
-        if(page_==Page::customize&&(in.left!=in.right)&&r[selected_].selectable)switch(r[selected_].id){case RowId::outfit:case RowId::wardrobe:case RowId::play_as:case RowId::cust_region:case RowId::cust_color:back_=in.left;select(r[selected_].id);back_=false;return;default:break;}
+        if(page_==Page::customize&&(in.left!=in.right)&&r[selected_].selectable)switch(r[selected_].id){case RowId::outfit:case RowId::emblem:case RowId::emblem_color:case RowId::mask:case RowId::mask_color:case RowId::aura:case RowId::aura_color:case RowId::wardrobe:case RowId::play_as:case RowId::cust_region:case RowId::cust_color:back_=in.left;select(r[selected_].id);back_=false;return;default:break;}
         if(in.choose&&r[selected_].selectable)select(r[selected_].id,r[selected_].slot);
     }
     std::optional<Command> take_command(){
@@ -529,19 +560,20 @@ public:
             }
         }else if(pending(menu_.state()))v.facts.push_back("Waiting for SessionBus admission...");
         if(page_==Page::customize){
-            if(painted()){v.facts.push_back(std::string("Colors for ")+looks::names[unsigned(looks::playing)]+". Friends see them too.");return v;}
-            v.facts.push_back("Stock Sly color regions; no new outfits or character switch.");
+            if(painted()){v.facts.push_back(std::string("Colors for ")+looks::names[unsigned(looks::playing)]+". Friends see them too.");}
+            else{v.facts.push_back("Stock Sly color regions; no new outfits or character switch.");
             v.facts.push_back(region_loaded()?"Selected region loaded locally":"Preference saved; selected region awaits local Sly surface.");
             if(kRegions[cust_region_].part==custom05469::Part::name_label)v.facts.push_back("Name tag is a shared player marker, not a material.");
-            v.facts.push_back(room_appearance_protocol()?"Verified regions proposed to host; awaiting acceptance.":"Local preferences available offline.");
+            v.facts.push_back(room_appearance_protocol()?"Verified regions proposed to host; awaiting acceptance.":"Local preferences available offline.");}
         }
+        v.narrow=page_==Page::customize;if(v.narrow)v.title="YOUR LOOK";if(page_==Page::songs)v.title="DJ TABLE";if(page_==Page::films)v.title="TV";if(page_==Page::songs)v.facts={"DJ table: everybody hears it, louder near the table."};if(page_==Page::films)v.facts={"TV: everybody sees the same film."};
         v.rows=rows();v.selected=selected_;v.top=top_;
         if(editing()){
             const auto chars=palette(edit_);std::string name=edit_==EditField::code?"Code":edit_==EditField::address?"Address":"Port";
             v.facts.push_back("Edit "+name+": "+field(edit_)+"_");
             if(!chars.empty())v.facts.push_back(std::string("Pad character: ")+chars[palette_index_]);
             v.hint="Type / Backspace / Delete. Enter or Start: OK. Pad Left/Right + Cross.";
-        }else v.hint="F4: close / open. Arrows or D-pad + Enter / Cross. Esc / Circle: back.";
+        }else v.hint=v.narrow?"Arrows, Enter / Cross. Esc / Circle: back.":"F4: close / open. Arrows or D-pad + Enter / Cross. Esc / Circle: back.";
         v.error=error_.empty()?std::string(menu_.failure_label()):error_;
         return v;
     }

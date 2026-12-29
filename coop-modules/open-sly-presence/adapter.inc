@@ -26,6 +26,7 @@ int OpenAvatarClassifyLocalSurface(const std::vector<uint8_t>& rgba, int dx, int
 #include <cstdlib>
 #include "coop-shared/smooth_stage.hpp"
 #include <string_view>
+#include "coop-shared/adorn.hpp"
 
 namespace open_sly_presence {
 class Session {
@@ -149,6 +150,11 @@ class Session {
                slycoop::puppet05469::source_part_under(alos[si],local))
                 OpenAvatarBindOidSlot(scene.aglobset[si].oid,localSlot,alos[si]->oid);
         }
+    }
+    void adorn_self(const ALO* local,const std::shared_ptr<GLOBSET>& cane,int slot){
+        const auto me=slycoop::looks::own();if(!me.emblem&&!me.mask)return;const glm::mat4 *b=nullptr,*h=nullptr;
+        for(const auto& x:local->axf)if(x&&(x->kind==6||x->kind==13)){if(x->tag==slycoop::adorn::hips)b=&x->matWorld;else if(x->tag==slycoop::adorn::head)h=&x->matWorld;}
+        slycoop::adorn::emit(dualCaneEntries_,cane,slot,me,b,h);
     }
     static void paintSelf(const SCENE& scene,const std::vector<ALO*>& alos,SW* world,int slot){
         const auto me=slycoop::looks::own();CoopPaintStyle(slot,me.who,me.look);
@@ -320,7 +326,7 @@ public:
                     e.amatGlob[k]=caneMat*(g.fMatrix?g.dmat:glm::mat4(1.0f));
                 }
                 dualCaneEntries_.push_back(std::move(e));
-                OpenAvatarBindOidSlot(synOid,slot,317);
+                OpenAvatarBindOidSlot(synOid,slot,350);
             };
             std::shared_ptr<GLOBSET> cane316Gs,cane317Gs;
             const int localSlot=(self&&*self<8)?int(*self):8;
@@ -338,24 +344,25 @@ public:
                 const bool isSly=act&&act->hero==slycoop::avatar05469::Hero::sly;
                 for(std::size_t si=0;si<scene.aglobset.size()&&si<alos.size();++si){
                     if(!alos[si]||scene.aglobset[si].oid!=alos[si]->oid||!source_part_under(alos[si],local))continue;
-                    if(alos[si]->oid==316&&scene.aglobset[si].pglobset)cane316Gs=scene.aglobset[si].pglobset;
-                    if(alos[si]->oid==317&&scene.aglobset[si].pglobset)cane317Gs=scene.aglobset[si].pglobset;
+                    if(alos[si]->oid==349&&scene.aglobset[si].pglobset)cane316Gs=scene.aglobset[si].pglobset;
+                    if(alos[si]->oid==350&&scene.aglobset[si].pglobset)cane317Gs=scene.aglobset[si].pglobset;
                     OpenAvatarBindOidSlot(scene.aglobset[si].oid,localSlot,alos[si]->oid);
                 }
+                if(isSly)adorn_self(local,cane317Gs,localSlot);
                 if(localDual&&isSly&&(cane316Gs||cane317Gs)){
                     glm::mat4 handR(1.0f),handL(1.0f);bool hasR=false,hasL=false;
                     for(std::size_t xi=0;xi<local->axf.size();++xi){
                         const auto* x=local->axf[xi].get();if(!x)continue;
-                        if(!hasR&&((x->tag==12&&x->kind==12)||xi==36)){handR=x->matWorld;hasR=true;}
-                        else if(!hasL&&((x->tag==13&&x->kind==12)||xi==29)){handL=x->matWorld;hasL=true;}
+                        if(!hasR&&((x->tag==36&&x->kind==12)||xi==34)){handR=x->matWorld;hasR=true;}
+                        else if(!hasL&&((x->tag==37&&x->kind==12)||xi==29)){handL=x->matWorld;hasL=true;}
                     }
                     if(hasR&&hasL){
-                        OpenAvatarHideOid(316);
-                        OpenAvatarHideOid(317);
+                        OpenAvatarHideOid(349);
+                        OpenAvatarHideOid(350);
                         const int baseOid=0x7F000000+localSlot*4;
                         if(cane316Gs){emit_mini_cane(cane316Gs,handR,false,-22.03f,baseOid+0,localSlot);emit_mini_cane(cane316Gs,handL,true,-22.03f,baseOid+1,localSlot);}
                         if(cane317Gs){emit_mini_cane(cane317Gs,handR,false,52.56f,baseOid+2,localSlot);emit_mini_cane(cane317Gs,handL,true,52.56f,baseOid+3,localSlot);}
-                        if(motor_&&!dualCaneEntries_.empty())motor_->set_local_dual_canes_proof(true);
+                        if(motor_)motor_->set_local_dual_canes_proof(true);
                     }
                 }
             }
@@ -373,10 +380,11 @@ public:
                             np->collect_part_oids(oids);
                             for(const auto& [ownOid,srcOid]:oids)if(srcOid>=0&&std::any_of(puppet_.entries().begin(),puppet_.entries().end(),
                                 [&](const auto& e){return e.oid==ownOid;}))OpenAvatarBindOidSlot(ownOid,int(pi),srcOid);
+                            if(const auto& f=slycoop::looks::friends[pi];f.who==slycoop::paint::Who::sly&&(f.emblem||f.mask)){glm::mat4 b,h;const bool hb=np->joint(slycoop::adorn::hips,b),hh=np->joint(slycoop::adorn::head,h);slycoop::adorn::emit(dualCaneEntries_,cane317Gs,int(pi),f,hb?&b:nullptr,hh?&h:nullptr);}
                             if(pa.outfit==1u&&(cane316Gs||cane317Gs)){
                                 glm::mat4 pHandR(1.0f),pHandL(1.0f);
                                 if(np->hand_transforms(pHandR,pHandL)){
-                                    for(const auto& [ownOid,srcOid]:oids)if(srcOid==316||srcOid==317)OpenAvatarHideOid(ownOid);
+                                    for(const auto& [ownOid,srcOid]:oids)if(srcOid==349||srcOid==350)OpenAvatarHideOid(ownOid);
                                     const int baseOid=0x7F000000+int(pi)*4;
                                     if(cane316Gs){emit_mini_cane(cane316Gs,pHandR,false,-22.03f,baseOid+0,int(pi));emit_mini_cane(cane316Gs,pHandL,true,-22.03f,baseOid+1,int(pi));}
                                     if(cane317Gs){emit_mini_cane(cane317Gs,pHandR,false,52.56f,baseOid+2,int(pi));emit_mini_cane(cane317Gs,pHandL,true,52.56f,baseOid+3,int(pi));}
@@ -417,20 +425,21 @@ public:
                 const bool isSly=act&&act->hero==slycoop::avatar05469::Hero::sly;
                 for(std::size_t si=0;si<scene.aglobset.size()&&si<alos.size();++si){
                     if(!alos[si]||scene.aglobset[si].oid!=alos[si]->oid||!slycoop::puppet05469::source_part_under(alos[si],local))continue;
-                    if(alos[si]->oid==316&&scene.aglobset[si].pglobset)cane316Gs=scene.aglobset[si].pglobset;
-                    if(alos[si]->oid==317&&scene.aglobset[si].pglobset)cane317Gs=scene.aglobset[si].pglobset;
+                    if(alos[si]->oid==349&&scene.aglobset[si].pglobset)cane316Gs=scene.aglobset[si].pglobset;
+                    if(alos[si]->oid==350&&scene.aglobset[si].pglobset)cane317Gs=scene.aglobset[si].pglobset;
                     OpenAvatarBindOidSlot(scene.aglobset[si].oid,localSlot,alos[si]->oid);
                 }
+                if(isSly)adorn_self(local,cane317Gs,localSlot);
                 if(localDual&&isSly&&(cane316Gs||cane317Gs)){
                     glm::mat4 handR(1.0f),handL(1.0f);bool hasR=false,hasL=false;
                     for(std::size_t xi=0;xi<local->axf.size();++xi){
                         const auto* x=local->axf[xi].get();if(!x)continue;
-                        if(!hasR&&((x->tag==12&&x->kind==12)||xi==36)){handR=x->matWorld;hasR=true;}
-                        else if(!hasL&&((x->tag==13&&x->kind==12)||xi==29)){handL=x->matWorld;hasL=true;}
+                        if(!hasR&&((x->tag==36&&x->kind==12)||xi==34)){handR=x->matWorld;hasR=true;}
+                        else if(!hasL&&((x->tag==37&&x->kind==12)||xi==29)){handL=x->matWorld;hasL=true;}
                     }
                     if(hasR&&hasL){
-                        OpenAvatarHideOid(316);
-                        OpenAvatarHideOid(317);
+                        OpenAvatarHideOid(349);
+                        OpenAvatarHideOid(350);
                         auto emit_off=[&](const std::shared_ptr<GLOBSET>& gs,const glm::mat4& handMat,bool flipLeft,float localX,int synOid){
                             if(!gs||gs->aglob.empty())return;
                             SCENEGLOBSET e;e.oid=synOid;e.pglobset=gs;e.fTransform=true;
@@ -441,12 +450,12 @@ public:
                             lc[3]=glm::vec4(sgn*localX*sc,-12.87f,flipLeft?4.95f:-4.95f,1.0f);
                             const glm::mat4 cm=handMat*lc;e.posBounds=glm::vec3(cm[3]);e.sBoundsRadius=std::max(100.0f,gs->sRadius);e.sMRD=100000.0f;
                             for(std::size_t k=0;k<ng;++k){const auto& g=gs->aglob[k];e.amatGlob[k]=cm*(g.fMatrix?g.dmat:glm::mat4(1.0f));}
-                            dualCaneEntries_.push_back(std::move(e));OpenAvatarBindOidSlot(synOid,localSlot,317);
+                            dualCaneEntries_.push_back(std::move(e));OpenAvatarBindOidSlot(synOid,localSlot,350);
                         };
                         const int baseOid=0x7F000000+localSlot*4;
                         if(cane316Gs){emit_off(cane316Gs,handR,false,-22.03f,baseOid+0);emit_off(cane316Gs,handL,true,-22.03f,baseOid+1);}
                         if(cane317Gs){emit_off(cane317Gs,handR,false,52.56f,baseOid+2);emit_off(cane317Gs,handL,true,52.56f,baseOid+3);}
-                        if(motor_&&!dualCaneEntries_.empty())motor_->set_local_dual_canes_proof(true);
+                        if(motor_)motor_->set_local_dual_canes_proof(true);
                     }
                 }
             }

@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Sly2 Open Co-op contributors
+#include <cstring>
+#include <cstdio>
+#include <cstdlib>
 #include "native.hpp"
 // Pinned engine APIs, not a reconstruction of another mod's overlay.
 #include "hud.h"
@@ -146,6 +149,11 @@ void draw_status(const Panel& panel,int width,int height){
 }
 }
 void NativeRoomUi::draw(int width,int height,bool ordinary_desktop)const{
+    static int stay=-1;if(const int k=media::menu_asked();k>=0){const_cast<Panel&>(panel_).open_at(k);std::fprintf(stderr,"[Menu] opened by %d\n",k);static const bool test=std::getenv("S2COOP_TESTSTAY")!=nullptr;if(test)stay=k;}else if(stay>=0&&!panel_.visible())const_cast<Panel&>(panel_).open_at(stay);   // tests: a window without the focus closes it
+    
+    if(static const char* t=std::getenv("S2COOP_TESTMENU");t){static int at=0;++at;   // tests: "Play as:2@300;Mask:3@350"
+        for(const char* q=t;q&&*q;q=std::strchr(q,';')?std::strchr(q,';')+1:nullptr){char what[40]{};int n=0,when=0;if(std::sscanf(q,"%39[^:]:%d@%d",what,&n,&when)==3&&when==at)const_cast<Panel&>(panel_).test_press(what,n);}}
+    if(static const char* t=std::getenv("S2COOP_TESTCUSTOM");t)const_cast<Panel&>(panel_).test_customize(unsigned(std::atoi(t)));looks::dressing=panel_.dressing();
     if(ordinary_desktop&&width>0&&height>0&&!panel_.visible())draw_status(panel_,width,height);
     if(ordinary_desktop&&width>0&&height>0&&!panel_.visible())draw_chat(width,height);
     if(!ordinary_desktop||!panel_.visible()||width<=0||height<=0)return;
@@ -154,7 +162,7 @@ void NativeRoomUi::draw(int width,int height,bool ordinary_desktop)const{
     // Original overlay art direction. Draw in the engine's documented
     // 640x448 canvas using its existing 2D batch and text-box coordinate API.
     // PfontHud and the render target are owned by the active native world.
-    constexpr float x0=42.f,x1=598.f,y0=20.f,y1=428.f;
+    constexpr float x0=42.f,y0=20.f,y1=428.f;const float x1=v.narrow?344.f:598.f;
     constexpr float depth=16765000.f;
     const glm::vec4 ink(108.f,118.f,128.f,0.f),muted(54.f,62.f,72.f,0.f),
         heading(86.f,128.f,128.f,0.f),accent(100.f,128.f,92.f,0.f),warning(128.f,78.f,30.f,0.f);

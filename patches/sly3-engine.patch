@@ -1,5 +1,5 @@
 diff --git a/Sly3-Release/CMakeLists.txt b/Sly3-Release/CMakeLists.txt
-index 6019597..67d55df 100644
+index 6019597..bf14390 100644
 --- a/Sly3-Release/CMakeLists.txt
 +++ b/Sly3-Release/CMakeLists.txt
 @@ -13 +13,4 @@ set(slyforge_editor_entry "${CMAKE_CURRENT_SOURCE_DIR}/slyforge_editor_module.cp
@@ -7,14 +7,14 @@ index 6019597..67d55df 100644
 +list(REMOVE_ITEM sly3n_sources "${slyforge_editor_entry}" "${CMAKE_CURRENT_SOURCE_DIR}/modlua_sandbox.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/modlua.cpp")
 +list(APPEND sly3n_sources "${CMAKE_CURRENT_SOURCE_DIR}/coop/no_script_mods.cpp"
 +     "${CMAKE_CURRENT_SOURCE_DIR}/coop/session-bus-v05469/net_transport.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/coop/session-runtime-v05469/pose_codec.cpp"
-+     "${CMAKE_CURRENT_SOURCE_DIR}/coop/session-runtime-v05469/coop_state.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/coop/native-room-ui-v05469/native.cpp")   # (cmake/sly3-lua.cmake)
++     "${CMAKE_CURRENT_SOURCE_DIR}/coop/session-runtime-v05469/coop_state.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/coop/native-room-ui-v05469/native.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/coop/coop-shared/media_play.cpp")   # (cmake/sly3-lua.cmake)
 @@ -50,0 +54,6 @@ target_include_directories(Sly3-Release PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}" "$
 +set(coop_dirs "")
 +foreach(d . shared-include session-bus-v05469 session-runtime-v05469 esc-native-v05469 native-room-ui-v05469 shared-world-v05469 native-puppet-v05469 avatar-v05469)
 +  list(APPEND coop_dirs "${CMAKE_CURRENT_SOURCE_DIR}/coop/${d}")
 +endforeach()
 +set_property(SOURCE game.cpp menu.cpp po.cpp moviegl.cpp joy.cpp coop/session-bus-v05469/net_transport.cpp coop/session-runtime-v05469/pose_codec.cpp
-+  coop/session-runtime-v05469/coop_state.cpp coop/native-room-ui-v05469/native.cpp APPEND PROPERTY INCLUDE_DIRECTORIES "${coop_dirs}")
++  coop/session-runtime-v05469/coop_state.cpp coop/native-room-ui-v05469/native.cpp coop/coop-shared/media_play.cpp APPEND PROPERTY INCLUDE_DIRECTORIES "${coop_dirs}")
 diff --git a/Sly3-Release/breakable.cpp b/Sly3-Release/breakable.cpp
 index ccc8ed0..20dd3ca 100644
 --- a/Sly3-Release/breakable.cpp
@@ -53,15 +53,50 @@ index ccc8ed0..20dd3ca 100644
 +    }
 +    return any;
 +}
+diff --git a/Sly3-Release/cmworld.cpp b/Sly3-Release/cmworld.cpp
+index 267413c..71703b1 100644
+--- a/Sly3-Release/cmworld.cpp
++++ b/Sly3-Release/cmworld.cpp
+@@ -836,0 +837,11 @@ static void TraceCmFrame()
++// (co-op) before the old world goes: its camera objects and zones were kept by address until the new one had loaded, and a
++// new object at the same address then switched a camera that was gone (a crash in CPFOLLOW::Activate while loading)
++void OpenCmForget()
++{
++    ResetCm(&g_cm);
++    InitCm(&g_cm);
++    s_mpcmobj.clear();
++    s_mpzone.clear();
++    s_mpvol.clear();
++}
++
+diff --git a/Sly3-Release/combo3.cpp b/Sly3-Release/combo3.cpp
+index 7d3e6f6..026b80e 100644
+--- a/Sly3-Release/combo3.cpp
++++ b/Sly3-Release/combo3.cpp
+@@ -714,0 +715,10 @@ bool FCombo3Noisy(ACTOR* p)
++// (co-op) the first standing swing's clip
++}
++ASEG* PasegComboSwing3(ACTOR* p)
++{
++    sly3::CMBR3* c = sly3::PcmbrOf(p, true);
++    if (c) for (auto* d : c->alist) if (d && d->btnPress == 0x80 && d->pclip) return d->pclip;
++    return nullptr;
++}
++namespace sly3
++{
 diff --git a/Sly3-Release/damage.cpp b/Sly3-Release/damage.cpp
-index 23cb011..bf79713 100644
+index 23cb011..01a3118 100644
 --- a/Sly3-Release/damage.cpp
 +++ b/Sly3-Release/damage.cpp
 @@ -3,0 +4 @@
 +#include "coop/share-v05469/hooks.hpp"
-@@ -1232,0 +1234 @@ void ActorDeathSlot103(ACTOR* pa, bool fEvent)
+@@ -986,0 +988 @@ void SetDamageState(ACTOR* pa, int n)
++bool OpenDualSafe(const ACTOR* pa);   // (co-op) sly.cpp
+@@ -1017,0 +1020 @@ bool FAcceptDamage(ACTOR* pa, CTMSG* pctm)
++        if (req.grfFilter != 0x2000 && req.grfFilter != 0x4000 && req.grfFilter != 0x100000 && OpenDualSafe(pa)) return false;   // (co-op) the dual canes' spin and torpedo
+@@ -1232,0 +1236 @@ void ActorDeathSlot103(ACTOR* pa, bool fEvent)
 +    if (OpenShareFallen(pa)) { SetAloEyesClosed(pa->palo, 1.0f); return; }   // (co-op: a friend may still help)
-@@ -1262,0 +1265,38 @@ void EndDamageReaction(ACTOR* pa)
+@@ -1262,0 +1267,38 @@ void EndDamageReaction(ACTOR* pa)
 +// (co-op: reviving a friend, coop-shared/rescue.hpp)
 +void OpenRescueGetUp(ACTOR* pa)
 +{
@@ -101,43 +136,57 @@ index 23cb011..bf79713 100644
 +}
 +
 diff --git a/Sly3-Release/game.cpp b/Sly3-Release/game.cpp
-index 36552f6..2b3c340 100644
+index 36552f6..571c611 100644
 --- a/Sly3-Release/game.cpp
 +++ b/Sly3-Release/game.cpp
-@@ -941 +941,3 @@ static int VrGameView(SW* psw)
+@@ -167,0 +168,3 @@ const char* SzConvertWorldName(int iwrec);   // convert.cpp
++void OpenDualPose();       // (co-op) coop-shared/dual_pose.hpp: the canes' poses, for the picture only
++void OpenDualPoseBack();
++static void UpdateScenePosed(SCENE& scene, const std::vector<ALO*>& apalo, const SW* psw) { OpenDualPose(); UpdateSceneFromSw(scene, apalo, psw); OpenDualPoseBack(); }
+@@ -941 +944,3 @@ static int VrGameView(SW* psw)
 -int RunGame(const GAMEOPTS& go)
 +#include "coop/room3.hpp"
 +
 +int RunGame(const GAMEOPTS& goIn)
-@@ -942,0 +945,4 @@ int RunGame(const GAMEOPTS& go)
+@@ -942,0 +948,4 @@ int RunGame(const GAMEOPTS& go)
 +    if (!open_sly_combined::allow()) return 2;
 +    GAMEOPTS go = goIn;
 +    if (!go.fModFreeRoam) (void)slycoop::save::begin(go.save, go.world);   // (co-op) goes on where it was
 +    coop3::Room coopRoom(go.fModFreeRoam);
-@@ -1262,0 +1269 @@ int RunGame(const GAMEOPTS& go)
+@@ -1262,0 +1272 @@ int RunGame(const GAMEOPTS& go)
 +        coopRoom.frame(psw.get());
-@@ -1283,0 +1291 @@ int RunGame(const GAMEOPTS& go)
+@@ -1283,0 +1294 @@ int RunGame(const GAMEOPTS& go)
 +        coopRoom.before_step(psw.get());
-@@ -1313,0 +1322 @@ int RunGame(const GAMEOPTS& go)
+@@ -1313,0 +1325,2 @@ int RunGame(const GAMEOPTS& go)
 +            coopRoom.before_world(psw.get());
-@@ -1388,0 +1398 @@ int RunGame(const GAMEOPTS& go)
++            { void OpenCmForget(); OpenCmForget(); }   // (co-op, cmworld.cpp)
+@@ -1388,0 +1402 @@ int RunGame(const GAMEOPTS& go)
 +        coopRoom.pad();
-@@ -1396,0 +1407 @@ int RunGame(const GAMEOPTS& go)
+@@ -1396,0 +1411 @@ int RunGame(const GAMEOPTS& go)
 +            coopRoom.paused();
-@@ -2316,0 +2328 @@ int RunGame(const GAMEOPTS& go)
+@@ -2316,0 +2332 @@ int RunGame(const GAMEOPTS& go)
 +        coopRoom.after_step(psw.get());
-@@ -2693,0 +2706 @@ int RunGame(const GAMEOPTS& go)
-+            coopRoom.bodies(psw.get(), scene, apalo);
-@@ -2775,0 +2789 @@ int RunGame(const GAMEOPTS& go)
+@@ -2439 +2455 @@ int RunGame(const GAMEOPTS& go)
+-                UpdateSceneFromSw(scene, apalo, s_fDrawAllStep ? nullptr : psw.get());
++                UpdateScenePosed(scene, apalo, s_fDrawAllStep ? nullptr : psw.get());
+@@ -2500 +2516 @@ int RunGame(const GAMEOPTS& go)
+-                UpdateSceneFromSw(scene, apalo, psw.get());
++                UpdateScenePosed(scene, apalo, psw.get());
+@@ -2614 +2630 @@ int RunGame(const GAMEOPTS& go)
+-                UpdateSceneFromSw(scene, apalo, s_fDrawAll0 ? nullptr : psw.get());
++                UpdateScenePosed(scene, apalo, s_fDrawAll0 ? nullptr : psw.get());
+@@ -2693,0 +2710 @@ int RunGame(const GAMEOPTS& go)
++            OpenDualPose(); coopRoom.bodies(psw.get(), scene, apalo); OpenDualPoseBack();
+@@ -2775,0 +2793 @@ int RunGame(const GAMEOPTS& go)
 +            coopRoom.camera(cam);
-@@ -3029 +3043 @@ int RunGame(const GAMEOPTS& go)
+@@ -3029 +3047 @@ int RunGame(const GAMEOPTS& go)
 -                    RenderScene(scene, cam, opts);
 +                    coopRoom.scene(scene, cam, opts);
-@@ -3047,0 +3062 @@ int RunGame(const GAMEOPTS& go)
+@@ -3047,0 +3066 @@ int RunGame(const GAMEOPTS& go)
 +                if (!fEyes && !fSplit) coopRoom.labels(cam, g_gl.renderWidth, g_gl.renderHeight);
-@@ -3053,0 +3069 @@ int RunGame(const GAMEOPTS& go)
+@@ -3053,0 +3073 @@ int RunGame(const GAMEOPTS& go)
 +                coopRoom.window(g_gl.renderWidth, g_gl.renderHeight, !fEyes && !fSplit);
-@@ -3192,0 +3209 @@ int RunGame(const GAMEOPTS& go)
+@@ -3192,0 +3213 @@ int RunGame(const GAMEOPTS& go)
 +    coopRoom.before_world(psw.get());
 diff --git a/Sly3-Release/guard.cpp b/Sly3-Release/guard.cpp
 index 30cb8d7..dceabb4 100644
@@ -148,14 +197,31 @@ index 30cb8d7..dceabb4 100644
 @@ -1101,0 +1103 @@ void UpdateGuard(GUARD* pg)
 +    if (OpenShareMirror(pg)) return;   // (co-op) another game runs it
 diff --git a/Sly3-Release/guardphys.cpp b/Sly3-Release/guardphys.cpp
-index 26b52ae..6d00fd0 100644
+index 26b52ae..b1a33f5 100644
 --- a/Sly3-Release/guardphys.cpp
 +++ b/Sly3-Release/guardphys.cpp
-@@ -7,0 +8 @@
+@@ -5,0 +6 @@
++#include "detect.h"
+@@ -7,0 +9 @@
 +#include "coop/share-v05469/hooks.hpp"
-@@ -177,0 +179 @@ bool FAcceptContactGuard(ALO* palo, CTMSG* pctm)
+@@ -34,0 +37,2 @@
++struct LO;
++int OpenDualBlow(const LO* ploSender, const LO* ploVictim);   // (co-op) sly.cpp
+@@ -177,0 +182 @@ bool FAcceptContactGuard(ALO* palo, CTMSG* pctm)
 +    if (pctm->grfAccepted & 0x3E) OpenShareGuardHit(pg, pctm->ploSender);   // (co-op) the hitter's game takes it over
-@@ -374,0 +377 @@ void ReactGuardHeld(LO* plo, LO* ploHolder)
+@@ -189,0 +195,11 @@ bool FAcceptContactGuard(ALO* palo, CTMSG* pctm)
++    // (co-op) the dual canes' quick blows wear a guard down without throwing it
++    if (const int nBlow = OpenDualBlow(pctm->ploSender, palo); nBlow == -1) return false;
++    else if (nBlow == 1 && pg->n33C > 2 && !pg->f29C)
++    {
++        pg->n33C -= 2;
++        ::NoteGuardFlinch3(palo);
++        if (LO* ploMe = PloPoCurrent(g_psw); ploMe && pg->pdet)
++            if (DETENTRY* pe = PdetentryFind(pg->pdet, ploMe)) SetDetentryState(pg->pdet, pe, 1);
++        if (s_fDebug) std::printf("light hit: guard %d hp %d\n", palo->oid, pg->n33C);
++        return true;
++    }
+@@ -374,0 +391 @@ void ReactGuardHeld(LO* plo, LO* ploHolder)
 +    if (GUARD* pgShared = PguardFromLo(plo)) OpenShareGuardHit(pgShared, ploHolder);   // (co-op) lifted: the holder's game runs it
 diff --git a/Sly3-Release/hud.cpp b/Sly3-Release/hud.cpp
 index 31bc6a3..b67b4ce 100644
@@ -460,7 +526,7 @@ index 35b9256..6704f7e 100644
 +        if (p && p->fInWorld && FThrownBy(p, who)) out.push_back(const_cast<LO*>(p));
 +}
 diff --git a/Sly3-Release/render.cpp b/Sly3-Release/render.cpp
-index 08a3322..fde025d 100644
+index 08a3322..41074a4 100644
 --- a/Sly3-Release/render.cpp
 +++ b/Sly3-Release/render.cpp
 @@ -56,0 +57,7 @@ constinit PFNEXTRADRAWS g_pfnExtraDraws = nullptr;
@@ -512,7 +578,15 @@ index 08a3322..fde025d 100644
 +        if (FCoopEntry(x.psgs)) rec.psgs = x.psgs, rec.iglob = x.iglob;   // (whose colours: paint_gl.inc)
 +        if (FCoopEntry(x.psgs) && x.iglob < x.psgs->aamatBone.size() && !x.psgs->aamatBone[x.iglob].empty())
 +            rec.pamatBone = &x.psgs->aamatBone[x.iglob];
-@@ -5317,0 +5360,8 @@ void RenderPass(const SCENE& scene, const PASSVIEW& pv, const RENDEROPTS& native
+@@ -5317,0 +5360,16 @@ void RenderPass(const SCENE& scene, const PASSVIEW& pv, const RENDEROPTS& native
++                    if (rec.psgs && !s_coopScreenOid.empty())   // (co-op) our own things: a TV's film
++                        if (const auto itS = s_coopScreenOid.find(rec.psgs->oid); itS != s_coopScreenOid.end())
++                            if (const GLuint t1 = CoopScreenTex(itS->second); t1 && t1 != s_astate[base.istate].tex)
++                            {
++                                DSTATE stP = s_astate[base.istate];
++                                stP.tex = t1;
++                                base.istate = IstateOf(stP);
++                            }
 +                    if (rec.psgs && !s_coopOid.empty())   // (co-op) a player's colours
 +                        if (const auto itP = s_coopOid.find(rec.psgs->oid); itP != s_coopOid.end() && s_coopStyle[size_t(itP->second)].fAny)
 +                            if (const GLuint t0 = s_astate[base.istate].tex, t1 = CoopPaintedTex(itP->second, t0); t1 != t0)
@@ -521,6 +595,113 @@ index 08a3322..fde025d 100644
 +                                stP.tex = t1;
 +                                base.istate = IstateOf(stP);
 +                            }
+diff --git a/Sly3-Release/shop.cpp b/Sly3-Release/shop.cpp
+index 6b470a5..0b34474 100644
+--- a/Sly3-Release/shop.cpp
++++ b/Sly3-Release/shop.cpp
+@@ -64,0 +65,4 @@ void GrantPowerup3(int id);   // game/task3.cpp, orig3 0x21F5D0
++bool OpenDualOwned();   // (co-op) coop-shared/dual.hpp
++bool OpenDualOn();
++void OpenDualBuy();
++void OpenDualToggle();
+@@ -73,5 +77,13 @@ int NRef(const CRef& r) { return r.m_tagk == TAGK_S32 ? r.m_n : r.m_tagk == TAGK
+-int ItemKind(int i) { return sly3::Kind2FromChr3(sly3::Item3(sly3::Item3FromItem2(i)).chr); }
+-int ItemCost(int i) { return sly3::Item3(sly3::Item3FromItem2(i)).price; }
+-int ItemEpisode(int i) { return sly3::Item3(sly3::Item3FromItem2(i)).episode; }
+-int ItemName(int i) { return sly3::Item3(sly3::Item3FromItem2(i)).name; }
+-int ItemDesc(int i) { return sly3::Item3(sly3::Item3FromItem2(i)).desc; }
++constexpr int DUAL = 0x7D00;   // (co-op) the dual canes, after the game's own items
++int ItemKind(int i) { return i == DUAL ? 7 : sly3::Kind2FromChr3(sly3::Item3(sly3::Item3FromItem2(i)).chr); }
++int ItemCost(int i) { return i == DUAL ? 1500 : sly3::Item3(sly3::Item3FromItem2(i)).price; }
++int ItemEpisode(int i) { return i == DUAL ? 0 : sly3::Item3(sly3::Item3FromItem2(i)).episode; }
++int ItemName(int i) { return i == DUAL ? 0x7D01 : sly3::Item3(sly3::Item3FromItem2(i)).name; }
++int ItemDesc(int i) { return i == DUAL ? 0x7D02 : sly3::Item3(sly3::Item3FromItem2(i)).desc; }
++bool FItemShown(int i) { return i == DUAL || sly3::FItem2Valid(i); }
++std::string StrItem(const SW* psw, int id)
++{
++    if (id == 0x7D01) return "Dual Canes";
++    if (id == 0x7D02) return "Quick swings with both hands. Three swings, then Triangle: a spin. Triangle again: torpedo";
++    return StrLocalized(psw, id);
++}
+@@ -90 +102 @@ void SetCoins(int n) { CRef r; r.SetS32(n); FSetProgress({"loot", "ccoin"}, r);
+-bool FItemOwned(int i) { return NRef(RefGetProgress({"powerUps", "mppukfAcquired", std::to_string(sly3::Item3FromItem2(i))})) != 0; }
++bool FItemOwned(int i) { return i == DUAL ? OpenDualOwned() : NRef(RefGetProgress({"powerUps", "mppukfAcquired", std::to_string(sly3::Item3FromItem2(i))})) != 0; }
+@@ -195,0 +208 @@ void BuildShopList()
++        if (!OpenDualOwned() && p.c < 0x40) p.aent[p.c++].id = DUAL;   // (co-op)
+@@ -400,0 +414,3 @@ void SetShopPage(int s)
++// (co-op) Escape (Start) leaves the shop and the gadget menu too; an Enter that confirms does not
++bool FMenuLeft() { return GrfbtnTakePressed(BtnMenuBack()) != 0 || (!GrfbtnPressed(BtnMenuConfirm()) && GrfbtnTakePressed(0x800) != 0); }
++
+@@ -408 +424 @@ void UpdateShop(SW* psw)
+-    if (p.msg != 0 && GrfbtnTakePressed(BtnMenuBack())) { SetShopPage(-1); return; }
++    if (p.msg != 0 && FMenuLeft()) { SetShopPage(-1); return; }
+@@ -422,0 +439 @@ void UpdateShop(SW* psw)
++                    if (item == DUAL) { OpenDualBuy(); BuildShopList(); PsndStartSound(0x29); return; }   // (co-op) kept with the player's looks
+@@ -469 +486 @@ std::string StrShopScript(int id)
+-        return sly3::FItem2Valid(n) && ItemName(n) != -1 ? StrLocalized(psw, ItemName(n)) : "";
++        return FItemShown(n) && ItemName(n) != -1 ? StrItem(psw, ItemName(n)) : "";
+@@ -474 +491 @@ std::string StrShopScript(int id)
+-        if (!sly3::FItem2Valid(n)) return "";
++        if (!FItemShown(n)) return "";
+@@ -513 +530 @@ std::string StrShopScript(int id)
+-            if (sly3::FItem2Valid(i) && ItemDesc(i) != p.msg)
++            if (FItemShown(i) && ItemDesc(i) != p.msg)
+@@ -515 +532 @@ std::string StrShopScript(int id)
+-                std::snprintf(ach, sizeof(ach), "%s: %s. %s", StrLocalized(psw, ItemName(i)).c_str(), StrLocalized(psw, ItemDesc(i)).c_str(),
++                std::snprintf(ach, sizeof(ach), "%s: %s. %s", StrItem(psw, ItemName(i)).c_str(), StrItem(psw, ItemDesc(i)).c_str(),
+@@ -565,0 +583 @@ GADGETMENU s_gm;
++constexpr float XDUAL = 310.0f, YDUAL = 341.0f;   // (co-op) the dual canes' place in Sly's gadget menu
+@@ -761 +779,2 @@ void UpdateGadgetFlags()
+-        if (e.key >= sly3::MODGADGET_FIRST) e.grf = FPowerupOwned(e.key) ? 7u : 0u;
++        if (e.key == DUAL) e.grf = OpenDualOwned() ? 6u : 0u;   // (co-op)
++        else if (e.key >= sly3::MODGADGET_FIRST) e.grf = FPowerupOwned(e.key) ? 7u : 0u;
+@@ -838,0 +858 @@ void StepGadget(int dir, float x, float y)
++        if ((e.key == DUAL || pcur->key == DUAL) && t > 0.0f && dist < 300.0f) score = 400.0f + t + dist;   // (co-op) their own row, below the others
+@@ -946,0 +967 @@ void ShowGadgetPage(int page, int step)
++    if (s == 0 && !page) { GADGETENT e{}; e.key = DUAL; e.idOpen = e.idOwned = e.idSel = e.cur = -1; e.x = XDUAL; e.y = YDUAL; p.aent.push_back(e); }   // (co-op)
+@@ -990 +1011 @@ void UpdateGadgetMenu(SW* psw, LO* ploPlayer)
+-    if (!fAssign && p.msg != 0 && GrfbtnTakePressed(BtnMenuBack()))
++    if (!fAssign && p.msg != 0 && FMenuLeft())
+@@ -1039,0 +1061 @@ void UpdateGadgetMenu(SW* psw, LO* ploPlayer)
++    if (p.key == DUAL && GrfbtnTakePressed(0x7FF & ~BtnMenuBack())) { OpenDualToggle(); PsndStartSound(0x34); return; }   // (co-op) on or off
+@@ -1084,0 +1107 @@ std::string StrGadgetScript(int id)
++    if (s_gm.key == DUAL) return std::string("Dual Canes: ") + (OpenDualOn() ? "ON" : "off") + ". Press &2X&. to change.";   // (co-op)
+@@ -1288,0 +1312,8 @@ void DrawGadgetIcons(const FONTBRX* pfont, const FONTBRX* picons)
++        if (e.key == DUAL)   // (co-op)
++        {
++            if (!(e.grf & 4)) continue;
++            const float u = s_gm.key == DUAL ? 128.0f : 60.0f;
++            g_hud.DrawTextBox(*pfont, picons, OpenDualOn() ? "Dual Canes: ON" : "Dual Canes: off", e.x - 320.0f, e.y - 246.4f, 0.66f * 51.2f * 0.8f, 1.0f, 1.0f, 260.0f, 32.0f, 0, 0,
++                              glm::vec4(u, u, s_gm.key == DUAL ? 40.0f : u, 0.0f), glm::vec4(1.0f), glm::vec4(128.0f, 128.0f, 128.0f, 0.0f), g_zScreenBase);
++            continue;
++        }
+diff --git a/Sly3-Release/sly.cpp b/Sly3-Release/sly.cpp
+index f0f0665..7aed456 100644
+--- a/Sly3-Release/sly.cpp
++++ b/Sly3-Release/sly.cpp
+@@ -90,0 +91,5 @@ void BroadcastTaskEvent(SW* psw, int n, LO* plo);  // orig 0x001619A0 (task.h)
++extern bool g_fDualCanes;   // (co-op) coop-shared/dual_sly3.inc
++bool OpenDualRoll3(SLY* p);
++void OpenDualInput3(SLY* p);
++void OpenDualUpdate3(SLY* p);
++bool OpenDualHolds3(ACTOR* pa);   // (co-op)
+@@ -1607 +1612 @@ void UpdateSlyTransitions(SLY* p)
+-            if (FBtnTake(p, BTN_CIRCLE, F32(0x3E4CCCCD))) { FInteractCircle(p); break; }
++            if (FBtnTake(p, BTN_CIRCLE, F32(0x3E4CCCCD))) { if (!FInteractCircle(p)) OpenDualRoll3(p); break; }
+@@ -1649 +1654 @@ void UpdateSlyTransitions(SLY* p)
+-            if (FBtnTake(p, BTN_CIRCLE, F32(0x3E4CCCCD))) { FInteractCircle(p); break; }  // 0x1B5170
++            if (FBtnTake(p, BTN_CIRCLE, F32(0x3E4CCCCD))) { if (!FInteractCircle(p)) OpenDualRoll3(p); break; }  // 0x1B5170
+@@ -1949,0 +1955 @@ void UpdateSlyInput(SLY* p)
++    OpenDualInput3(p);   // (co-op) the dual canes
+@@ -2407 +2413 @@ void UpdateActor(ACTOR* pa)
+-    if ((dynamic_cast<SLY*>(pa) || dynamic_cast<BENTLEY*>(pa)) && !FPcCarm(pa->palo)) sly3::UpdateCombo3(pa);
++    if ((dynamic_cast<SLY*>(pa) || dynamic_cast<BENTLEY*>(pa)) && !FPcCarm(pa->palo)) { if (!OpenDualHolds3(pa)) sly3::UpdateCombo3(pa); }   // (co-op) the dual canes have the buttons
+@@ -2900,0 +2907 @@ void UpdateSly(LO* plo)
++    OpenDualUpdate3(p);   // (co-op)
+@@ -3278,0 +3286,3 @@ void ApplyRouteTeleportActor(ACTOR* p)
++
++bool g_fDualCanes = false;
++#include "coop/coop-shared/dual_sly3.inc"   // (co-op) the dual canes
 diff --git a/Sly3-Release/so.cpp b/Sly3-Release/so.cpp
 index b34acbd..1a0ee7b 100644
 --- a/Sly3-Release/so.cpp

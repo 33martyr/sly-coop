@@ -2,6 +2,8 @@
 // Copyright (c) 2026 Sly2 Open Co-op contributors
 // Two launchers' gates on this PC: a pretend message board, pretend routers and a bad line. Nothing here reaches the internet.
 #include "gate.hpp"
+#include "open_rooms.hpp"
+#include <ctime>
 #include <cstdio>
 #include <mmsystem.h>
 #include <random>
@@ -12,11 +14,12 @@ static unsigned port_of(SOCKET s){sockaddr_in a{};int n=sizeof a;getsockname(s,r
 static SOCKET bound(int kind){SOCKET s=socket(AF_INET,kind,0);auto a=net::at("127.0.0.1",0);bind(s,reinterpret_cast<sockaddr*>(&a),sizeof a);return s;}
 // Speaks like ntfy.sh: POST /name gives the text to everybody reading GET /name/json.
 struct Pretend{
-    SOCKET s=bound(SOCK_STREAM);unsigned port=port_of(s);std::atomic<bool> stop{false};std::atomic<int> posts{0};std::mutex m;std::map<S,std::vector<SOCKET>> ears;std::vector<S> seen;std::vector<std::thread> v;std::thread t;
+    SOCKET s=bound(SOCK_STREAM);unsigned port=port_of(s);std::atomic<bool> stop{false};std::atomic<int> posts{0};std::mutex m;std::map<S,std::vector<SOCKET>> ears;std::vector<S> seen;std::map<S,S> kept;std::vector<std::thread> v;std::thread t;
     Pretend(){listen(s,16);t=std::thread([this]{for(;;){const SOCKET c=accept(s,nullptr,nullptr);if(c==INVALID_SOCKET||stop)return;v.emplace_back([this,c]{one(c);});}});}
     void one(SOCKET c){S q;char b[4096];for(;;){const int k=recv(c,b,sizeof b,0);if(k<=0){closesocket(c);return;}q.append(b,std::size_t(k));const auto h=q.find("\r\n\r\n");if(h!=S::npos&&q.size()>=h+4+std::strtoul(net::between(q,"Content-Length: ","\r\n").c_str(),nullptr,10))break;}
-        const S path=net::between(q,"/"," ");if(q.starts_with("GET")){const S name=path.substr(0,path.find('/')),r="HTTP/1.1 200 OK\r\nContent-Type: application/x-ndjson\r\nTransfer-Encoding: chunked\r\n\r\n14\r\n{\"event\":\"open\"}   \n\r\n";send(c,r.data(),int(r.size()),0);std::lock_guard l(m);ears[name].push_back(c);return;}
-        const S text=q.substr(q.find("\r\n\r\n")+4),line="{\"id\":\"x\",\"event\":\"message\",\"topic\":\""+path+"\",\"message\":\""+text+"\"}\n";char n[16];std::snprintf(n,sizeof n,"%zx\r\n",line.size());{std::lock_guard l(m);++posts;seen.push_back(text);for(SOCKET e:ears[path]){const S r=n+line+"\r\n";send(e,r.data(),int(r.size()),0);}}
+        const S path=net::between(q,"/"," ");if(q.starts_with("GET")&&path.find("poll=1")!=S::npos){S body;{std::lock_guard l(m);body=kept[path.substr(0,path.find('/'))];}const S r="HTTP/1.1 200 OK\r\nContent-Length: "+std::to_string(body.size())+"\r\nConnection: close\r\n\r\n"+body;send(c,r.data(),int(r.size()),0);shutdown(c,SD_SEND);closesocket(c);return;}
+        if(q.starts_with("GET")){const S name=path.substr(0,path.find('/')),r="HTTP/1.1 200 OK\r\nContent-Type: application/x-ndjson\r\nTransfer-Encoding: chunked\r\n\r\n14\r\n{\"event\":\"open\"}   \n\r\n";send(c,r.data(),int(r.size()),0);std::lock_guard l(m);ears[name].push_back(c);return;}
+        const S text=q.substr(q.find("\r\n\r\n")+4),line="{\"id\":\"x\",\"event\":\"message\",\"topic\":\""+path+"\",\"message\":\""+text+"\"}\n";char n[16];std::snprintf(n,sizeof n,"%zx\r\n",line.size());{std::lock_guard l(m);++posts;seen.push_back(text);kept[path]+="{\"id\":\"x\",\"time\":"+std::to_string((long long)std::time(nullptr))+",\"event\":\"message\",\"message\":\""+text+"\"}\n";for(SOCKET e:ears[path]){const S r=n+line+"\r\n";send(e,r.data(),int(r.size()),0);}}
         const S r="HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}";send(c,r.data(),int(r.size()),0);shutdown(c,SD_SEND);closesocket(c);}
     Board board()const{return {"127.0.0.1",U16(port),false};}
     ~Pretend(){stop=true;closesocket(s);t.join();{std::lock_guard l(m);for(auto& [n,e]:ears)for(SOCKET x:e)closesocket(x);}for(auto& x:v)x.join();}
@@ -39,7 +42,17 @@ static SOCKET call(unsigned port){SOCKET s=socket(AF_INET,SOCK_STREAM,0);const a
 // Sends `total` bytes and wants the same back.
 static bool same_back(SOCKET s,std::size_t total){std::mt19937 g(5);Bytes out(total),in;for(auto& b:out)b=U8(g());std::thread w([&]{for(std::size_t i=0;i<total;){const int k=send(s,reinterpret_cast<char*>(out.data()+i),int(std::min<std::size_t>(total-i,7000)),0);if(k<=0)return;i+=std::size_t(k);}});char b[8192];while(in.size()<total){const int k=recv(s,b,sizeof b,0);if(k<=0)break;in.insert(in.end(),b,b+k);}w.join();return in==out;}
 static double round_trip(SOCKET s,int n){double sum=0,top=0;for(int i=0;i<n;++i){char b[200]{char(i)};LARGE_INTEGER a,z,f;QueryPerformanceFrequency(&f);QueryPerformanceCounter(&a);send(s,b,sizeof b,0);int k=0;while(k<int(sizeof b)){const int q=recv(s,b+k,int(sizeof b)-k,0);if(q<=0)return 1e9;k+=q;}QueryPerformanceCounter(&z);const double ms=double(z.QuadPart-a.QuadPart)*1000/double(f.QuadPart);sum+=ms;top=std::max(top,ms);Sleep(10);}std::printf("  answer in %.1f ms on average, %.0f at worst\n",sum/n,top);return sum/n;}
-int main(int argc,char** argv){
+static void open_list(){
+    using rooms::read;using rooms::write;using rooms::sort;using rooms::look;using rooms::clean;using rooms::Sign;using rooms::old;using Line_=rooms::Room;const Line_ r{true,3,2,"SLY-ABCDE-FGHJK","Ana"};check(read(write(r))==r,"a line of the list");Line_ u=r;u.name="";check(read(write(u))==u,"a host without a name");u.open=false;check(read(write(u))==u,"a closed one");
+    for(const char* w:{"","SLYROOM1","SLYROOM1 open 4 SLY-ABCDE-FGHJK 1 A","SLYROOM1 open 2 SLY-ABCDE-FGH1K 1 A","SLYROOM1 open 2 http://x 1 A","SLYROOM1 open 2 SLY-ABCDE-FGHJK 9 A","SLYROOM1 open 2 SLY-ABCDE-FGHJK 1 <b>A","SLYROOM1 open 2 SLY-ABCDE-FGHJK 1 A name far too long to be one","SLYROOM2 open 2 SLY-ABCDE-FGHJK 1 A"})check(!read(w),w);
+    check(clean("  <Ana> \"x\\ ")=="Ana x","names are cleaned");
+    const auto line=[](long long at,const Line_& x){return "{\"id\":\"q\",\"time\":"+std::to_string(at)+",\"event\":\"message\",\"message\":\""+write(x)+"\"}\n";};Line_ b=r;b.code="SLY-22222-33333";b.name="Rui";Line_ gone=b;gone.open=false;Line_ full=r;full.code="SLY-44444-55555";full.players=8;
+    auto v=sort(line(1000,r)+line(1100,b)+line(1050,full),1200);check(v.size()==2&&v[0].name=="Rui"&&v[1].name=="Ana","newest first, full ones left out");
+    check(sort(line(1000,r)+line(1100,b)+line(1150,gone),1200).size()==1,"closed goes");check(sort(line(1150,gone)+line(1100,b),1200).empty(),"whatever the order");check(sort(line(1000,r),1000+old+1).empty(),"old goes");check(sort(line(5000,r),1000).empty(),"nothing from the future");check(sort("rubbish\n{\"event\":\"message\",\"message\":\"x\"}\n",1000).empty(),"rubbish");
+    Pretend web;const long long t=(long long)std::time(nullptr);{Sign s(web.board(),r);s.step(0,0);s.step(1,0);check(web.posts==1,"said once");const auto l=look(web.board(),t);check(l&&l->size()==1&&(*l)[0].players==1&&(*l)[0].name=="Ana","found by others");s.step(70,2);check(web.posts==2,"again when friends come");const auto k=look(web.board(),t);check(k&&(*k)[0].players==3,"how many");s.step(100,2);check(web.posts==2,"not too often");}
+    const auto l=look(web.board(),t);check(l&&l->empty(),"gone when the host stops");check(!look(Board{"127.0.0.1",1,false},t),"no answer is said");
+}
+int main(int argc,char** argv){net::Wsa sockets_;open_list();
     net::Wsa w;timeBeginPeriod(1);
     // codes and letters
     const bool live=argc>1&&S(argv[1])=="live";const S code=new_code();check(code.size()==15&&tidy(code)==code&&tidy(" sly "+code.substr(4,5)+" "+code.substr(10))==code,"a code survives typing");check(tidy("hello").empty()&&tidy("SLY-ABCDE-FGH1J").empty()&&tidy("").empty(),"other words are no code");

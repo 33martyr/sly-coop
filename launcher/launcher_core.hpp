@@ -137,7 +137,7 @@ inline W player_name(const W& in){
     for(wchar_t c:v)if(c>=32&&c<127&&o.size()<16&&!(o.empty()&&c==L' '))o+=c;while(!o.empty()&&o.back()==L' ')o.pop_back();while(!o.empty()&&o.front()==L' ')o.erase(0,1);return o;}
 inline W role_name(Role r){switch(r){case Role::host:return L"host";case Role::guest:return L"guest";default:return L"ui";}}
 // Co-op's own progress: one for the missions and one for free roam (Sly 3's free roam starts complete and keeps nothing).
-inline W progress_kind(Game g,bool missions){return missions?L"missions":g==Game::two?L"free":L"";}
+inline W progress_kind(Game g,bool missions){(void)g;return missions?L"missions":L"free";}
 inline bool has_progress(const fs::path& root,Game g,bool missions){const W k=progress_kind(g,missions);return !k.empty()&&file(root/L"local"/L"profiles"/info(g).profile/L"Saves"/(L"coop-"+k));}
 struct Settings{
     Game game=Game::two;Role role=Role::ui;W room=L"PARIS-R11",address=L"127.0.0.1",port=L"42950";W name;bool lan=false,missions=false,internet=false;

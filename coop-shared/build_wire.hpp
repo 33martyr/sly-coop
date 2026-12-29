@@ -10,13 +10,14 @@
 namespace slycoop::build {
 using namespace slycoop::share;
 inline constexpr U8 put_type=15,drop_type=16;inline constexpr unsigned max_put=40,max_objects=200;
-enum class Kind:U8{object,bounce,teleporter,light};inline constexpr const char* kind_names[]={"Object","Bouncy object","Teleporter","Light"};
+enum class Kind:U8{object,bounce,teleporter,light,dj,tv,mirror};inline constexpr unsigned kinds=7;inline bool own_shape(Kind k){return k>=Kind::dj;}   // drawn by us, the same in every map
+inline constexpr const char* kind_names[]={"Object","Bouncy object","Teleporter","Light","DJ table","TV","Mirror"};
 inline constexpr float min_size=.2f,max_size=5.f,min_bounce=.25f,max_bounce=4.f;inline constexpr float pi=3.14159265f;
 struct Id{U8 owner{};U16 serial{};auto operator<=>(const Id&)const=default;};
 struct Object{Id id;Kind kind{};I32 oid{};float p[3]{},yaw{},size=1,value=1;U8 rgb[3]{255,255,255};bool operator==(const Object&)const=default;};   // value: bounce height, or the teleporter's number
 inline bool good(const Object& o){
-    for(float f:o.p)if(!share::detail::pos_ok(f))return false;if(!o.id.serial||o.id.owner>=max_slots||U8(o.kind)>3||!(std::fabs(o.yaw)<=pi*1.01f)||!(o.size>=min_size*.99f&&o.size<=max_size*1.01f))return false;
-    if(o.kind==Kind::light?o.oid!=0:o.oid<=0)return false;if(o.kind==Kind::bounce)return o.value>=min_bounce*.99f&&o.value<=max_bounce*1.01f;if(o.kind==Kind::teleporter)return o.value>=1&&o.value<=4&&o.value==std::floor(o.value);return o.value==1;
+    for(float f:o.p)if(!share::detail::pos_ok(f))return false;if(!o.id.serial||o.id.owner>=max_slots||U8(o.kind)>=kinds||!(std::fabs(o.yaw)<=pi*1.01f)||!(o.size>=min_size*.99f&&o.size<=max_size*1.01f))return false;
+    if(o.kind>=Kind::light?o.oid!=0:o.oid<=0)return false;if(o.kind==Kind::bounce)return o.value>=min_bounce*.99f&&o.value<=max_bounce*1.01f;if(o.kind==Kind::teleporter)return o.value>=1&&o.value<=4&&o.value==std::floor(o.value);return o.value==1;
 }
 inline Bytes encode(Header h,std::span<const Object> v){
     if(v.empty()||v.size()>max_put)return {};h.type=Type(put_type);auto o=share::detail::head(h);o.u(U8(v.size()));
@@ -36,7 +37,7 @@ inline std::string save(const std::map<Id,Object>& all){
 inline std::optional<std::vector<Object>> load(const std::string& s){
     std::vector<Object> v;std::size_t at=s.find('\n');if(at==std::string::npos||s.compare(0,18,"sly co-op layout 1"))return {};
     for(++at;at<s.size();){auto e=s.find('\n',at);if(e==std::string::npos)e=s.size();const auto l=s.substr(at,e-at);at=e+1;if(l.empty()||l=="\r")continue;
-        Object o;unsigned k=0,r=0,g=0,b=0;if(std::sscanf(l.c_str(),"%u %d %f %f %f %f %f %f %u %u %u",&k,&o.oid,&o.p[0],&o.p[1],&o.p[2],&o.yaw,&o.size,&o.value,&r,&g,&b)!=11||k>3||r>255||g>255||b>255)return {};
+        Object o;unsigned k=0,r=0,g=0,b=0;if(std::sscanf(l.c_str(),"%u %d %f %f %f %f %f %f %u %u %u",&k,&o.oid,&o.p[0],&o.p[1],&o.p[2],&o.yaw,&o.size,&o.value,&r,&g,&b)!=11||k>=kinds||r>255||g>255||b>255)return {};
         o.kind=Kind(k);o.rgb[0]=U8(r);o.rgb[1]=U8(g);o.rgb[2]=U8(b);o.id={0,1};if(!good(o)||v.size()>=max_objects)return {};v.push_back(o);}
     return v;
 }

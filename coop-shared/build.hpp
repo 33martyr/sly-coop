@@ -7,6 +7,7 @@
 #include "build_wire.hpp"
 #include "build_keys.hpp"
 #include "things.hpp"
+#include "furniture.hpp"
 #include "actor.h"
 #include "guard.h"
 #include "hud.h"
@@ -28,6 +29,7 @@ inline std::map<Id,Body> list;inline std::vector<int> choices;inline int chosen=
 inline Object ghost{{0,1},Kind::object,0,{0,0,0},0,1,1,{255,190,90}};inline float away=260.f,high=0.f,turn=0.f;inline U64 carried=0,sync_at=0;inline std::string said;inline U64 said_at=0;
 inline std::vector<Object> puts;inline std::vector<Id> drops;inline int world=0;
 inline constexpr U8 colours[][3]={{255,255,255},{255,60,50},{255,160,40},{255,235,70},{70,230,90},{70,200,255},{70,90,255},{200,80,255},{255,110,200}};inline unsigned colour=0;
+inline float (*floor_at)(const glm::vec3&)=nullptr;   // the ground below a point
 inline void say(std::string s,U64 now){said=std::move(s);said_at=now;}
 inline const ALO* model(SW* sw,int oid){for(const auto& p:sw->aploAll)if(p&&p->oid==oid)if(auto* a=dynamic_cast<const ALO*>(p.get());a&&a->pglobset&&!a->pglobset->aglob.empty())return a;return nullptr;}
 inline bool solid_shape(const SOE& e){return !e.f48&&!e.f50&&(e.f49?e.sRadius>0:!e.geomLocal.asurf.empty()&&!e.bsp.abspn.empty());}
@@ -41,6 +43,7 @@ inline void look_around(SW* sw){
         const bool hard=std::any_of(a->asoe.begin(),a->asoe.end(),solid_shape);seen.insert(a->oid);v.push_back({hard?0:1,a->oid});}
     std::sort(v.begin(),v.end());choices.clear();for(const auto& [h,o]:v)choices.push_back(o);if(chosen>=int(choices.size()))chosen=0;
 }
+inline furniture::Piece piece(Kind k){return k==Kind::tv?furniture::Piece::tv:k==Kind::mirror?furniture::Piece::mirror:furniture::Piece::dj;}
 inline glm::mat4 place(const Object& o,bool sized){glm::mat4 m(1);const float c=std::cos(o.yaw),s=std::sin(o.yaw),k=sized?o.size:1.f;m[0]=glm::vec4(c*k,s*k,0,0);m[1]=glm::vec4(-s*k,c*k,0,0);m[2]=glm::vec4(0,0,k,0);m[3]=glm::vec4(o.p[0],o.p[1],o.p[2],1);return m;}
 inline void take_down(SW* sw,Body& b,bool world_gone){
     if(b.lit){OpenShareLight(&b,{0,0,0},{0,0,0},1,false);b.lit=false;}
@@ -48,12 +51,13 @@ inline void take_down(SW* sw,Body& b,bool world_gone){
 }
 inline void set_up(SW* sw,Body& b){
     const auto& o=b.o;if(o.kind==Kind::light)return;
-    const ALO* from=model(sw,o.oid);const XF* root=from?things::root_of(from):nullptr;if(!root||std::none_of(from->asoe.begin(),from->asoe.end(),solid_shape))return;
+    const bool ours=own_shape(o.kind);const ALO* from=ours?nullptr:model(sw,o.oid);const XF* root=from?things::root_of(from):nullptr;if(!ours&&(!root||std::none_of(from->asoe.begin(),from->asoe.end(),solid_shape)))return;
     static int next=0xE0000;int id=0;for(int n=0;n<400&&!id;++n){const int t=0xE0000+(next++&0xFFFF);bool used=false;for(const auto& p:sw->aploAll)used|=p&&(p->oid==t||p->oidInstance==t);if(!used)id=t;}if(!id)return;
     auto* a=dynamic_cast<ALO*>(PloNew(COOPCID(0x30),sw,nullptr,id,-1));if(!a)return;SetLoSt(sw,a,2);RemoveLo(sw,a);
     const auto record=[&](XF* parent,const glm::mat4& local,const glm::mat4& w){auto n=std::make_unique<XF>();n->palo=a;n->mode=0;n->state=0;n->mat=local;n->matWorld=w;n->pxfRef=parent;XF* x=n.get();a->axf.push_back(std::move(n));return x;};
-    const glm::mat4 at=place(o,false),home=glm::inverse(root->matWorld);XF* anchor=record(nullptr,at,at);a->apxfRef[0]=a->apxfRef[1]=a->apxfRef[2]=anchor;a->asoe.reserve(from->asoe.size());
-    for(const auto& e:from->asoe){
+    const glm::mat4 at=place(o,false),home=root?glm::inverse(root->matWorld):glm::mat4(1);XF* anchor=record(nullptr,at,at);a->apxfRef[0]=a->apxfRef[1]=a->apxfRef[2]=anchor;const auto balls=ours?furniture::balls(piece(o.kind)):std::vector<furniture::Ball>{};a->asoe.reserve(ours?balls.size():from->asoe.size());
+    for(const auto& q:balls){glm::mat4 rel(1);rel[3]=glm::vec4(q.at*o.size,1);SOE n{};n.pxf=record(anchor,rel,at*rel);n.palo=a;n.f49=true;n.f48=n.f50=n.f51=false;n.sRadius=q.r*o.size;n.nStampWorld=-1;a->asoe.push_back(std::move(n));}
+    if(from)for(const auto& e:from->asoe){
         if(!solid_shape(e)||a->asoe.size()>=24)continue;glm::mat4 rel=home*(e.pxf?e.pxf->matWorld:glm::mat4(1));rel[3]=glm::vec4(glm::vec3(rel[3])*o.size,1);
         SOE n{};n.pxf=record(anchor,rel,at*rel);n.palo=a;n.f49=e.f49;n.f48=n.f50=n.f51=false;n.sRadius=e.sRadius*o.size;n.geomLocal=e.geomLocal;n.bsp=e.bsp;
         for(auto& p:n.geomLocal.apos)p*=o.size;for(auto& f:n.geomLocal.asurf){f.gDot*=o.size;f.grfMark=0;}n.geomWorld=n.geomLocal;n.nStampWorld=-1;a->asoe.push_back(std::move(n));}
@@ -63,12 +67,14 @@ inline void put_here(SW* sw,const Object& o){
     auto& b=list[o.id];take_down(sw,b,false);b.o=o;
     // Never close around the player: a thing they stand in waits until they are out (see step).
 }
-inline float reach(SW* sw,const Object& o){const auto* a=o.kind==Kind::light?nullptr:model(sw,o.oid);return a?a->pglobset->sRadius*o.size:40.f;}
+inline float reach(SW* sw,const Object& o){if(own_shape(o.kind))return (o.kind==Kind::dj?170.f:o.kind==Kind::tv?95.f:55.f)*o.size;const auto* a=o.kind==Kind::light?nullptr:model(sw,o.oid);return a?a->pglobset->sRadius*o.size:40.f;}
 inline std::filesystem::path file(){return cane::userDirectory()/("coop-layout-"+std::string(COOP_SLY3?"sly3":"sly2")+"-"+std::to_string(world)+".txt");}
 inline void place_now(U64 now){
     if(list.size()>=max_objects){say("The builder is full (200 things).",now);return;}
     Object o=ghost;if(!++serial)++serial;o.id={self,serial};puts.push_back(o);if(static const bool t=std::getenv("S2COOP_SHARE_TRACE")!=nullptr;t)std::fprintf(stderr,"[Build] places %u:%u kind=%u oid=%d size=%.2f\n",self,serial,unsigned(o.kind),o.oid,o.size);
 }
+// The layout kept for this map: by F7, and by itself when the map starts for the host or somebody alone.
+inline void bring(U64 now,bool asked){std::ifstream f(file(),std::ios::binary);const std::string s((std::istreambuf_iterator<char>(f)),{});const auto v=load(s);if(!v){if(asked)say("No kept layout for this map.",now);}else{for(auto o:*v){if(list.size()+puts.size()>=max_objects)break;if(!++serial)++serial;o.id={self,serial};puts.push_back(o);}say("Layout loaded.",now);}}
 inline void read_keys(SW* sw,const glm::vec3& me,const glm::vec3& ahead,U64 now){
     const Keys k=keys;keys={};if(k.toggle){open=!open;if(open){look_around(sw);say(choices.empty()?"This map has nothing to build with.":"",now);}}
     if(!open||choices.empty())return;
@@ -76,15 +82,15 @@ inline void read_keys(SW* sw,const glm::vec3& me,const glm::vec3& ahead,U64 now)
     if(k.nearer)away=std::max(0.f,away-30.f);if(k.further)away=std::min(1500.f,away+30.f);if(k.up)high=std::min(1200.f,high+20.f);if(k.down)high=std::max(-400.f,high-20.f);
     if(k.left)turn+=pi/12;if(k.right)turn-=pi/12;turn=std::remainder(turn,2*pi);
     if(k.smaller)ghost.size=std::max(min_size,ghost.size/1.15f);if(k.bigger)ghost.size=std::min(max_size,ghost.size*1.15f);if(std::fabs(ghost.size-1)<.04f)ghost.size=1;
-    if(k.kind){ghost.kind=Kind((unsigned(ghost.kind)+1)%4);ghost.value=1;}
+    if(k.kind){ghost.kind=Kind((unsigned(ghost.kind)+1)%kinds);ghost.value=1;}
     if(k.value){if(ghost.kind==Kind::bounce){ghost.value*=2;if(ghost.value>max_bounce*1.01f)ghost.value=min_bounce;}else if(ghost.kind==Kind::teleporter)ghost.value=ghost.value>=4?1.f:ghost.value+1;}
     if(k.colour)colour=(colour+1)%unsigned(std::size(colours));for(int i=0;i<3;++i)ghost.rgb[i]=colours[colour][i];
-    ghost.oid=ghost.kind==Kind::light?0:choices[std::size_t(chosen)];ghost.yaw=std::remainder(std::atan2(ahead.y,ahead.x)+turn,2*pi);const auto p=me+glm::vec3(ahead.x,ahead.y,0)*away+glm::vec3(0,0,high);ghost.p[0]=p.x;ghost.p[1]=p.y;ghost.p[2]=p.z;
+    ghost.oid=ghost.kind>=Kind::light?0:choices[std::size_t(chosen)];ghost.yaw=std::remainder(std::atan2(ahead.y,ahead.x)+turn,2*pi);const auto p=me+glm::vec3(ahead.x,ahead.y,0)*away+glm::vec3(0,0,high);ghost.p[0]=p.x;ghost.p[1]=p.y;ghost.p[2]=own_shape(ghost.kind)?(floor_at?floor_at(p-glm::vec3(0,0,high)):me.z-75.f)+high:p.z;
     if(k.place)place_now(now);
     if(k.remove){const Body* best=nullptr;float d=1e9f;for(const auto& [id,b]:list)if(const float q=glm::length(glm::vec3(b.o.p[0],b.o.p[1],b.o.p[2])-p);q<d)d=q,best=&b;if(best)drops.push_back(best->o.id);}
     if(k.clear)drops.push_back({0,0});
     if(k.keep){std::map<Id,Object> all;for(const auto& [id,b]:list)all[id]=b.o;std::ofstream f(file(),std::ios::binary);f<<save(all);say(f?"Layout kept ("+std::to_string(all.size())+" things).":"The layout could not be written.",now);}
-    if(k.load){std::ifstream f(file(),std::ios::binary);const std::string s((std::istreambuf_iterator<char>(f)),{});const auto v=load(s);if(!v)say("No kept layout for this map.",now);else{for(auto o:*v){if(list.size()+puts.size()>=max_objects)break;if(!++serial)++serial;o.id={self,serial};puts.push_back(o);}say("Layout loaded.",now);}}
+    if(k.load)bring(now,true);
 }
 // Tests: "key@STEP;...", the names of Keys.
 inline void test(const char* t,unsigned step){
@@ -105,7 +111,7 @@ inline void step(mo::Runtime* motor,const Header* h,SW* sw,LO* player,const glm:
         if(b.o.kind==Kind::light){OpenShareLight(&b,p,glm::vec3(b.o.rgb[0],b.o.rgb[1],b.o.rgb[2])/255.f,700.f*b.o.size,true);b.lit=true;continue;}
         const float r=reach(sw,b.o);const auto off=me-p;const float flat=std::hypot(off.x,off.y);
         if(!b.solid&&glm::length(off)>r+70.f)set_up(sw,b);
-        if(!pa||!st||b.o.kind==Kind::object||flat>r+30.f||off.z<-40.f||off.z>r*2.2f+200.f||!st->pxpFloor)continue;
+        if(!pa||!st||b.o.kind==Kind::object||own_shape(b.o.kind)||flat>r+30.f||off.z<-40.f||off.z>r*2.2f+200.f||!st->pxpFloor)continue;
         // Standing on it: its own shape is what holds the player up.
         bool on=false;if(b.solid)for(int i=0;i<2;++i)on|=st->pxpFloor->axpd[i].psoe&&st->pxpFloor->axpd[i].psoe->palo==b.solid;else on=flat<r;
         if(!on)continue;
@@ -116,7 +122,7 @@ inline void step(mo::Runtime* motor,const Header* h,SW* sw,LO* player,const glm:
 }
 inline void receive(SW* sw,const std::vector<Object>& v){for(const auto& o:v)if(list.size()<max_objects||list.count(o.id))put_here(sw,o);}
 inline void picture(SW* sw,const Object& o,int oid,std::vector<SCENEGLOBSET>& out){
-    if(o.kind==Kind::light)return;const ALO* a=model(sw,o.oid);const XF* root=a?things::root_of(a):nullptr;if(!root||std::fabs(glm::determinant(root->matWorld))<1e-6f)return;
+    if(o.kind==Kind::light)return;if(own_shape(o.kind)){furniture::picture(sw,piece(o.kind),place(o,true),oid,o.size,out);return;}const ALO* a=model(sw,o.oid);const XF* root=a?things::root_of(a):nullptr;if(!root||std::fabs(glm::determinant(root->matWorld))<1e-6f)return;
     out.push_back(things::entry(a,root,place(o,true),oid,o.size));
 }
 inline void draw(SW* sw,std::vector<SCENEGLOBSET>& out){if(!sw||!active)return;int n=0;for(const auto& [id,b]:list)picture(sw,b.o,0x7D000000+n++,out);if(open&&!choices.empty())picture(sw,ghost,0x7D00FFFF,out);}
@@ -137,8 +143,8 @@ inline void text(int w,int h,U64 now){
     const auto line=[&](const std::string& t,float y,glm::vec4 c){g_hud.DrawTextBox(*font,nullptr,t,28.f-320.f,(y-224.f)*1.1f,12.f,1.f,1.f,0.f,0.f,0,0,c,glm::vec4(1.f),glm::vec4(0.f),depth+100.f,false);};
     const glm::vec4 ink(108,118,128,0),gold(128,100,30,0),soft(70,80,92,0);
     if(open){g_hud.FillScreenRect(20.f,292.f,340.f,424.f,glm::vec4(4,9,14,96),depth/16777216.f-.0001f);char t[120];
-        std::snprintf(t,sizeof t,"%s %d of %d   size %.2f   (%zu placed)",kind_names[unsigned(ghost.kind)],chosen+1,int(choices.size()),ghost.size,list.size());line(t,297.f,gold);
-        std::string v=ghost.kind==Kind::bounce?"Bounce height x"+std::to_string(ghost.value).substr(0,4):ghost.kind==Kind::teleporter?"Pad "+std::to_string(int(ghost.value))+(int(ghost.value)%2?" (leads to pad "+std::to_string(int(ghost.value)+1)+")":" (arrival)"):ghost.kind==Kind::light?"Colour "+std::to_string(colour+1)+" of "+std::to_string(std::size(colours)):"";line(v,312.f,ink);
+        if(own_shape(ghost.kind))std::snprintf(t,sizeof t,"%s   size %.2f   (%zu placed)",kind_names[unsigned(ghost.kind)],ghost.size,list.size());else std::snprintf(t,sizeof t,"%s %d of %d   size %.2f   (%zu placed)",kind_names[unsigned(ghost.kind)],chosen+1,int(choices.size()),ghost.size,list.size());line(t,297.f,gold);
+        std::string v=ghost.kind==Kind::bounce?"Bounce height x"+std::to_string(ghost.value).substr(0,4):ghost.kind==Kind::teleporter?"Pad "+std::to_string(int(ghost.value))+(int(ghost.value)%2?" (leads to pad "+std::to_string(int(ghost.value)+1)+")":" (arrival)"):ghost.kind==Kind::dj?"Music for everybody: walk up, press Circle":ghost.kind==Kind::tv?"The game's films: walk up, press Circle":ghost.kind==Kind::mirror?"Change your look: walk up, press Circle":ghost.kind==Kind::light?"Colour "+std::to_string(colour+1)+" of "+std::to_string(std::size(colours)):"";line(v,312.f,ink);
         line("Left / Right: which   Up / Down: distance",330.f,ink);line("Page Up / Down: height   , . : turn   - = : size",345.f,ink);line("K: kind   V: strength or pad   C: colour",360.f,ink);line("Enter: place   Backspace: take away",375.f,ink);line("F6: keep layout   F7: load   F8: clear all   End: close",390.f,soft);}
     if(!said.empty()&&now-said_at<=4000)line(said,open?407.f:300.f,gold);g_hud.Flush(w,h);
 }
