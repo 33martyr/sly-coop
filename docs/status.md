@@ -1,8 +1,8 @@
-# What works and what is missing (R24)
+# What works and what is missing (R25)
 
 Everything in the [README](../README.md) works with two or three games on one PC, checked by automatic tests for both games.
 
-In the code, coming in R25:
+New in R25:
 - One code to join: no address, no port, nothing to install. The connection goes straight between the players and is sealed. Radmin VPN and Hamachi are used by themselves when they are open. Tested on one PC with pretend routers and lost packets, and once with the real message service; not yet between two homes.
 - About seven times less data: a player's pose takes some 450 bytes instead of 3300, without loss.
 - Friends keep moving when the line stands still for a moment, and no longer freeze and jump. Tested with a simulated line of 120 ms each way and half-second stalls.

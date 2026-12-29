@@ -6,7 +6,7 @@ It adds co-op to [SafeHouse](https://github.com/FridiNaTor1/SafeHouse). **You ne
 
 **[Download](https://github.com/33martyr/sly-coop/releases)** · **[Install and play](docs/INSTALL.md)** · **[What works and what is missing](docs/status.md)**
 
-> This is a pre-release. It has been tested with two and three games on one PC. Playing from two PCs and over the internet has not been tried yet.
+> This is a pre-release. It has been tested with two and three games on one PC. Connections like those between two homes were only simulated: two real PCs have not been tried yet.
 
 ## What it does
 
@@ -17,13 +17,14 @@ It adds co-op to [SafeHouse](https://github.com/FridiNaTor1/SafeHouse). **You ne
 - Your co-op progress is kept when you close the game
 - PvP that the host can switch off, and Cops and Robbers with a jail and a key
 - Object builder: place, resize and light things for everyone to see
-- Chat, room codes, and a host who can remove or ban players
+- One code to join, over the home network or the internet; Radmin VPN and Hamachi are found by themselves
+- Chat, and a host who can remove or ban players
 
 ## Quick start
 
 1. Install SafeHouse 0.5.469 and have your European ISO ready.
 2. Unpack the release and open `Sly Co-op Launcher.exe`.
-3. One player: **Host a room → Host and play**. The others: **Join a room**, same code.
+3. One player: **Host a room → Host and play**, and sends the room code to the others. They paste it in **Join a room**. No address, no port, nothing else to install.
 
 | Key in the game | |
 |---|---|

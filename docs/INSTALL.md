@@ -5,20 +5,19 @@ Check [REQUIREMENTS.md](../REQUIREMENTS.md) first.
 1. Download the zip from [Releases](https://github.com/33martyr/sly-coop/releases) and unpack the whole folder somewhere you can write to, such as Documents.
 2. Open `Sly Co-op Launcher.exe`. Windows may warn you, because the files are not signed.
 3. Pick Sly 2 or Sly 3 and choose your ISO once. If SafeHouse has not installed that game, the launcher unpacks it the first time (a few minutes, about 5 GB).
-4. One player opens **Host a room** and presses **Host and play**. The others open **Join a room** and type the same code. The **Play** page is for playing alone.
+4. One player opens **Host a room** and presses **Host and play**. They send the room code to the others, who paste it in **Join a room** and press **Join and play**. The **Play** page is for playing alone.
 
 ## Friends on another PC
 
-Turn on **Play with other PCs**. Everyone needs the same version of the mod.
+The room code is enough, on the same home network and over the internet. It is free, and there is nothing else to install. Everyone needs the same version of the mod. Keep the launcher open while you play: it holds the connection.
 
-| Way | The host | The friends |
-|---|---|---|
-| Same home network | Gives the address the launcher shows | Press **Search**, or type it |
-| Router | Turns on **Also over the internet** | Type the address the launcher shows the host |
-| Hamachi, Radmin VPN, Tailscale | Types their own address from that app | Type the same address |
-| [playit.gg](https://playit.gg) | Makes a **TCP** tunnel to `127.0.0.1:42950` and hosts with `127.0.0.1` | Paste its address, like `name.ply.gg:12345` |
+**How it works.** The two launchers find each other through a free public message service ([ntfy.sh](https://ntfy.sh)): each leaves a short sealed message with its addresses, which only somebody with the code can read. Google's and Cloudflare's public STUN servers tell each launcher its own internet address. The game then goes straight between the players, sealed with a key made from the code. There is no server of ours. Friends you play with can see your internet address, as in any direct connection, so give the code only to people you trust.
 
-If Windows asks about the firewall on the host's PC, allow it. The room code is never sent in readable form, but what happens in the room is not encrypted, so play with people you trust.
+**When two routers do not let you through.** Some homes, and many mobile networks, change the door for every friend. The host's launcher asks the router (UPnP) to let friends in, and takes that back when the game closes. If that fails too, both open **Radmin VPN** or **Hamachi** in the same network there and try again: the launcher finds them by itself.
+
+**Connect by address** (for experts) is the old way, for example for [playit.gg](https://playit.gg): a **TCP** tunnel to `127.0.0.1:42950`, hosted with `127.0.0.1`. On that way what happens in the room is not sealed.
+
+If Windows asks about the firewall, allow private networks.
 
 ## If something goes wrong
 
