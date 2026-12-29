@@ -471,11 +471,11 @@ public:
     void camera(CAMERA& cam){
         if(looks::dressing&&g_psw&&!FMenuShown()&&!g_transition.fPending)if(LO* p=PloPoCurrent(g_psw)){
             const auto* a=dynamic_cast<ALO*>(p);const XF* root=a?things::root_of(a):nullptr;if(root){
-                const glm::vec3 at=PosLoWorld(p)+glm::vec3(0,0,6);glm::vec3 f(root->matWorld[0]);f.z=0;const float l=glm::length(f);f=l>.01f?f/l:glm::vec3(1,0,0);
+                const glm::vec3 at=PosLoWorld(p)+glm::vec3(0,0,std::max(6.f,(float(looks::top)*10.f-75.f)*.5f));const float away=330.f*std::clamp((float(looks::top)*10.f+85.f)/160.f,1.f,2.2f);glm::vec3 f(root->matWorld[0]);f.z=0;const float l=glm::length(f);f=l>.01f?f/l:glm::vec3(1,0,0);
                 // Straight ahead when there is room; else from the side that has it (a mirror, a wall).
                 const auto turned=[&](float a){return glm::vec3(f.x*std::cos(a)-f.y*std::sin(a),f.x*std::sin(a)+f.y*std::cos(a),0);};
-                if(!dressOn_){dressOn_=true;dressTurn_=0;float best=0;for(float a:{0.f,.45f,-.45f,.9f,-.9f,1.4f,-1.4f,2.2f,-2.2f}){const float k=std::min({clear_way(at,at+turned(a)*330.f),clear_way(at,at+turned(a+.3f)*300.f),clear_way(at,at+turned(a-.3f)*300.f)});if(k>best+.12f)best=k,dressTurn_=a;}}
-                f=turned(dressTurn_);const float d=std::max(110.f,330.f*clear_way(at,at+f*330.f)-20.f);
+                if(!dressOn_){dressOn_=true;dressTurn_=0;float best=0;for(float a:{0.f,.45f,-.45f,.9f,-.9f,1.4f,-1.4f,2.2f,-2.2f}){const float k=std::min({clear_way(at,at+turned(a)*away),clear_way(at,at+turned(a+.3f)*away*.9f),clear_way(at,at+turned(a-.3f)*away*.9f)});if(k>best+.12f)best=k,dressTurn_=a;}}
+                f=turned(dressTurn_);const float d=std::max(110.f,away*clear_way(at,at+f*away)-20.f);
                 cam.fMat=false;cam.pos=at+f*d+glm::vec3(0,0,14);cam.yaw=glm::degrees(std::atan2(-f.y,-f.x))+16.f;cam.pitch=-3.f;cam.fovY=50.f;return;}}
         dressOn_=false;
         if(rescue_.me().state!=Stand::out||watch_<0||!motor_||still())return;
@@ -604,13 +604,17 @@ public:
         const U64 now=mo::bus::steady_ms();if(now<guestAt_)return;guestAt_=now+1000;guestAsked_=want;RequestPcCharPuppet(sw,want);std::fprintf(stderr,"[Share] plays as %d\n",want);
     }
     U64 guestAt_{};int guestAsked_=-1;SW* buildSw_{};U32 buildSerial_{};bool buildIn_{};unsigned layoutAt_{};
+    static unsigned tall(looks::Who w){return w==looks::Who::murray?(COOP_SLY3?14u:16u):w==looks::Who::bentley?(COOP_SLY3?15u:13u):w==looks::Who::sly?6u:9u;}
     void step_auras(mo::Runtime& motor,SW* sw,const LO* p,const slycoop::bus05469::SessionContext* c){
         static SW* in=nullptr;static U32 serial=0;if(in!=sw||serial!=sw->serial){aura::forget();in=sw;serial=sw->serial;}
         if(static const char* t=std::getenv("S2COOP_TESTAURA");t){static bool did=false;if(!did){did=true;int k=0;unsigned rgb=0;std::sscanf(t,"%d,%x",&k,&rgb);looks::file.clear();looks::aura=std::uint8_t(k);if(rgb)looks::aura_tint={std::uint8_t(rgb>>16),std::uint8_t(rgb>>8),std::uint8_t(rgb),255};}}   // tests
         const U64 now=mo::bus::steady_ms();const unsigned me=c&&c->self?c->self.slot:8u;
+        if(p&&!g_transition.fPending){   // how far this character's head is above the middle
+            looks::top=std::uint8_t(tall(looks::playing));
+            if(static const bool t=std::getenv("S2COOP_SHARE_TRACE")!=nullptr;t){static unsigned n=0;if(++n%90==0){const auto at=PosLoWorld(const_cast<LO*>(p));std::vector<int> v;if(const auto* a=dynamic_cast<const ALO*>(p))for(const auto& x:a->axf)if(x)v.push_back(int(x->matWorld[3].z-at.z));std::sort(v.rbegin(),v.rend());if(v.size()>12)v.resize(12);std::fprintf(stderr,"[Tall] who=%u middle=%.0f joints",unsigned(looks::playing),at.z-(build::floor_at?build::floor_at(at):0));for(int q:v)std::fprintf(stderr," %d",q);std::fprintf(stderr,"\n");}}}
         for(unsigned s=0;s<aura::who.size();++s){
-            if(s==me){if(p&&!g_transition.fPending)aura::put(s,PosLoWorld(const_cast<LO*>(p)),looks::aura,looks::aura_tint,now);else aura::gone(s);}
-            else if(s<max_slots&&c&&c->peers[s]&&looks::friends[s].aura){if(const auto o=peer_pos(motor,U8(s)))aura::put(s,*o,looks::friends[s].aura,looks::friends[s].aura_tint,now);else aura::gone(s);}
+            if(s==me){if(p&&!g_transition.fPending)aura::put(s,PosLoWorld(const_cast<LO*>(p)),looks::aura,looks::aura_tint,float(looks::top)*10.f,now);else aura::gone(s);}
+            else if(s<max_slots&&c&&c->peers[s]&&looks::friends[s].aura){if(const auto o=peer_pos(motor,U8(s)))aura::put(s,*o,looks::friends[s].aura,looks::friends[s].aura_tint,float(looks::friends[s].top)*10.f,now);else aura::gone(s);}
             else if(aura::who[s].here)aura::gone(s);}
     }
     // The builder works alone too. Joining somebody's room shows their things instead.

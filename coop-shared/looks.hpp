@@ -14,9 +14,9 @@ namespace slycoop::looks {
 inline bool dressing=false;   // the Customize page is open: the camera shows the player from the front
 using paint::Look;using paint::Tint;using paint::Who;
 inline constexpr unsigned whos=5+paint::guests_most,slots=8;inline constexpr std::uint8_t type=8;
-struct Style{Who who{};Look look{};Tint name{};std::uint8_t emblem{},mask{};Tint emblem_tint{},mask_tint{};std::uint8_t aura{};Tint aura_tint{};   // aura: aura.hpp; Sly's belt and face (adorn.hpp)
+struct Style{Who who{};Look look{};Tint name{};std::uint8_t emblem{},mask{};Tint emblem_tint{},mask_tint{};std::uint8_t aura{};Tint aura_tint{};std::uint8_t top=8;   // top: how far the head is above the middle, in tens; aura: aura.hpp; Sly's belt and face (adorn.hpp)
     bool operator==(const Style&)const=default;};
-inline std::array<Look,whos> mine{};inline Tint name{};inline std::uint8_t emblem=0,mask=0;inline Tint emblem_tint{},mask_tint{};inline std::uint8_t aura=0;inline Tint aura_tint{};     // this player's, for every character
+inline std::array<Look,whos> mine{};inline Tint name{};inline std::uint8_t emblem=0,mask=0;inline Tint emblem_tint{},mask_tint{};inline std::uint8_t aura=0,top=8;inline Tint aura_tint{};     // this player's, for every character
 inline std::array<Style,slots> friends{};                    // as they told us
 inline Who playing=Who::none;inline unsigned revision=1;      // raised by every change here
 inline int wanted=0;inline bool guests=false;                  // 0: the hero himself, else one of guest_list (guests: this game can)
@@ -31,15 +31,15 @@ inline Who who_of(int index){return index<0?Who::none:index<3||index==carmelita_
 inline std::array<std::array<Look,whos>,3> wardrobe{};inline unsigned place=0;   // three kept looks per character
 inline bool dual_owned=false,dual_on=false;                   // Sly 2: the second cane
 inline std::filesystem::path file;
-inline Style own(){Style s{playing,mine[unsigned(playing)],name};if(playing==Who::sly){s.emblem=emblem;s.mask=mask;s.emblem_tint=emblem_tint;s.mask_tint=mask_tint;}s.aura=aura;s.aura_tint=aura_tint;return s;}
+inline Style own(){Style s{playing,mine[unsigned(playing)],name};if(playing==Who::sly){s.emblem=emblem;s.mask=mask;s.emblem_tint=emblem_tint;s.mask_tint=mask_tint;}s.aura=aura;s.aura_tint=aura_tint;s.top=top;return s;}
 inline share::Bytes encode(share::Header h,const Style& s){
     h.type=share::Type(type);auto o=share::detail::head(h);o.u(std::uint8_t(s.who));
-    const auto put=[&](const Tint& t){o.u(t.r);o.u(t.g);o.u(t.b);o.u(t.strength);};for(const auto& t:s.look)put(t);put(s.name);o.u(s.emblem);o.u(s.mask);put(s.emblem_tint);put(s.mask_tint);o.u(s.aura);put(s.aura_tint);return o.b;
+    const auto put=[&](const Tint& t){o.u(t.r);o.u(t.g);o.u(t.b);o.u(t.strength);};for(const auto& t:s.look)put(t);put(s.name);o.u(s.emblem);o.u(s.mask);put(s.emblem_tint);put(s.mask_tint);o.u(s.aura);put(s.aura_tint);o.u(s.top);return o.b;
 }
 inline std::optional<Style> decode(std::span<const std::uint8_t> b){
     share::detail::In i{share::body(b)};Style s;const auto w=i.u<std::uint8_t>();
     const auto get=[&](Tint& t){t.r=i.u<std::uint8_t>();t.g=i.u<std::uint8_t>();t.b=i.u<std::uint8_t>();t.strength=i.u<std::uint8_t>();if(!t.strength)t={};};
-    for(auto& t:s.look)get(t);get(s.name);s.emblem=i.u<std::uint8_t>();s.mask=i.u<std::uint8_t>();get(s.emblem_tint);get(s.mask_tint);s.aura=i.u<std::uint8_t>();get(s.aura_tint);if(!i.ok||!i.b.empty()||w>=whos||s.aura>=aura_count)return {};s.who=Who(w);return s;
+    for(auto& t:s.look)get(t);get(s.name);s.emblem=i.u<std::uint8_t>();s.mask=i.u<std::uint8_t>();get(s.emblem_tint);get(s.mask_tint);s.aura=i.u<std::uint8_t>();get(s.aura_tint);s.top=std::uint8_t(std::min<unsigned>(i.u<std::uint8_t>(),60));if(!i.ok||!i.b.empty()||w>=whos||s.aura>=aura_count)return {};s.who=Who(w);return s;
 }
 struct Names{std::string operator[](unsigned w)const{static constexpr const char* own[5]={"","Sly","Bentley","Murray","Carmelita"};if(w<5)return own[w];
     for(const auto& g:guest_list)if(g.wanted==int(w)-5+5)return g.name;return "Guest";}};

@@ -530,7 +530,7 @@ public:
         // Show actual connection state. Code is a room selector displayed only
         // locally. Do not log or publish it in diagnostics.
         v.facts.push_back(std::string(menu_.status_label()));
-        if(active_room(menu_.state())){
+        if(active_room(menu_.state())&&page_!=Page::customize){
             v.facts.push_back("Code: "+active_code_);
             v.facts.push_back(bound_address_+":"+ (actual_port_?std::to_string(actual_port_):std::string("(awaiting port)")));
             if(page_==Page::roster){
@@ -560,7 +560,7 @@ public:
             }
         }else if(pending(menu_.state()))v.facts.push_back("Waiting for SessionBus admission...");
         if(page_==Page::customize){
-            if(painted()){v.facts.push_back(std::string("Colors for ")+looks::names[unsigned(looks::playing)]+". Friends see them too.");}
+            if(painted()){v.facts.push_back(std::string("Colors for ")+looks::names[unsigned(looks::playing)]+". Friends see them.");}
             else{v.facts.push_back("Stock Sly color regions; no new outfits or character switch.");
             v.facts.push_back(region_loaded()?"Selected region loaded locally":"Preference saved; selected region awaits local Sly surface.");
             if(kRegions[cust_region_].part==custom05469::Part::name_label)v.facts.push_back("Name tag is a shared player marker, not a material.");

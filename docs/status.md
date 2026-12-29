@@ -5,7 +5,7 @@ Everything in the [README](../README.md) works with two or three games on one PC
 In the code, coming in R26:
 - DJ table, TV and mirror, in the builder (End, then K). Walk up and press Circle. The table plays the game's own songs or yours (mp3, m4a, wma, flac, wav, from the folder "DJ Music"); friends hear your song while it plays, the file stays with you. The TVs show the game's own films, the same moment for everybody. Nothing is taken from the internet: there is no YouTube.
 - Belt emblems and masks for Sly in both games, nine and six, and four effects for everybody (light, fireflies, halo, trail). All drawn by us, each in any colour.
-- Open rooms: a host may turn on "Let everybody join" in the launcher; the room is then in a list that everybody can search from Join a room. Off unless you turn it on. Strangers see your name, and you and they can see each other's internet address. Tested with a pretend message board only.
+- Open rooms: a host may turn on "Let everybody join" in the launcher; the room is then in a list that everybody can search from Join a room. Off unless you turn it on. Strangers see your name, and you and they can see each other's internet address. Tested with one made-up room on the real service, not yet with strangers.
 - What you build and keep with F6 comes back by itself the next time the map starts.
 - The F4 page to change your look works again: in R21 to R25 it showed no rows. The camera now stands in front of you while you choose.
 - Sly 3: dual canes, with their shop and their switch in the gadget menu, as in Sly 2.
