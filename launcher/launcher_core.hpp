@@ -52,7 +52,7 @@ inline IP ip_kind(const W& s){
     if(s==L"127.0.0.1")return IP::loopback;
     // The same rules as the games (coop-shared/net_guard.hpp); 100.64/10 is what private networks such as Tailscale use.
     if(v[0]==0||v[0]==127||v[0]>=224||v[3]==0||v[3]==255||(v[0]==169&&v[1]==254))return IP::invalid;
-    if(v[0]==10||(v[0]==172&&v[1]>=16&&v[1]<=31)||(v[0]==192&&v[1]==168)||(v[0]==100&&v[1]>=64&&v[1]<=127)||v[0]==25||v[0]==26)return IP::private_lan;   // 25: Hamachi, 26: Radmin VPN
+    if(v[0]==10||(v[0]==172&&v[1]>=16&&v[1]<=31)||(v[0]==192&&v[1]==168)||(v[0]==100&&v[1]>=64&&v[1]<=127)||v[0]==25||v[0]==26)return IP::private_lan;   // 25, 26: private networks some programs make
     return IP::internet;
 }
 // "name.ply.gg:12345" or "81.2.3.4:12345": the address, and the port when one is written along.

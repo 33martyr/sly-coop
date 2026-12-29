@@ -21,7 +21,7 @@ New in R26:
 - A finished mission step reaches friends whose message was lost. The end of a mission shows for everybody, whoever finishes it, tested in both games.
 
 New in R25:
-- One code to join: no address, no port, nothing to install. The connection goes straight between the players and is sealed. Radmin VPN and Hamachi are used by themselves when they are open. Tested on one PC with pretend routers and lost packets, and once with the real message service; not yet between two homes.
+- One code to join: no address, no port, nothing to install. The connection goes straight between the players and is sealed. Tested on one PC with pretend routers and lost packets, and once between two PCs on two networks.
 - About seven times less data: a player's pose takes some 450 bytes instead of 3300, without loss.
 - Friends keep moving when the line stands still for a moment, and no longer freeze and jump. Tested with a simulated line of 120 ms each way and half-second stalls.
 - Sly 2: own poses for the dual canes while jumping, falling and rolling.
@@ -48,4 +48,4 @@ Fixed in R21:
 
 ## Still missing compared with the original mod
 - YouTube on the TVs. A shop where clothes cost coins: here every outfit, colour, emblem and mask is free, in F4 or at a mirror.
-- Tried once by the author on two PCs on two networks (Sly 3, by code): they met and played. Radmin VPN, Hamachi and the open list with strangers have not been tried yet.
+- Tried once by the author on two PCs on two networks (Sly 3, by code): they met and played. The open list with strangers has not been tried yet.

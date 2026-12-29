@@ -89,7 +89,7 @@ int wmain(int argc,wchar_t**argv){
     for(auto s:{L"",L"0",L"65536",L"42642",L"-1",L"1.0",L"42 950",L"999999999",L"1&1"})check(!port_number(s),"port rejected");
     check(ip_kind(L"127.0.0.1")==IP::loopback,"loopback accepted");
     for(auto s:{L"10.0.0.1",L"10.255.255.254",L"172.16.0.1",L"172.31.255.254",L"192.168.1.3"})check(ip_kind(s)==IP::private_lan,"private accepted");
-    check(ip_kind(L"25.10.20.30")==IP::private_lan&&ip_kind(L"26.1.2.3")==IP::private_lan,"Hamachi and Radmin VPN");
+    check(ip_kind(L"25.10.20.30")==IP::private_lan&&ip_kind(L"26.1.2.3")==IP::private_lan,"other private networks");
     {const auto w=where(L"night-fox.gl.at.ply.gg:51234");check(w.host==L"night-fox.gl.at.ply.gg"&&w.port==L"51234"&&host_name(w.host),"tunnel address with its port");}
     check(!where(L"192.168.1.20").port&&where(L"81.2.69.142:7000").port==L"7000"&&!where(L"::1").port,"port only when written");
     for(auto s:{L"",L"localhost",L"1.2.3.4",L"a..b",L".a.b",L"a.b.",L"a b.c",L"-x.y",L"a.b&c",L"a/b.c"})check(!host_name(s),"not a name");

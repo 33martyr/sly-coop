@@ -58,7 +58,7 @@ int main(int argc,char** argv){net::Wsa sockets_;open_list();
     const bool live=argc>1&&S(argv[1])=="live";const S code=new_code();check(code.size()==15&&tidy(code)==code&&tidy(" sly "+code.substr(4,5)+" "+code.substr(10))==code,"a code survives typing");check(tidy("hello").empty()&&tidy("SLY-ABCDE-FGH1J").empty()&&tidy("").empty(),"other words are no code");
     const Room r=room_of(code),r2=room_of(new_code());check(r.board!=r2.board&&r.board.find(code.substr(4,5))==S::npos&&r.key!=r2.key,"the code does not show on the board");
     Letter l;l.guest=7;l.at={addr("192.168.1.5",42950),addr("26.1.2.3",42950)};auto b=write(l,r.key);const auto back=read(b,r.key);check(back&&back->guest==7&&back->at==l.at,"letter");check(!read(b,r2.key),"unread without the code");b[20]^=1;check(!read(b,r.key),"changed letters are refused");
-    check(way_of(addr("26.1.2.3",1))=="Radmin VPN"&&way_of(addr("25.1.2.3",1))=="Hamachi"&&way_of(addr("192.168.1.2",1))=="home network"&&way_of(addr("81.2.69.142",1))=="internet","names of the ways");
+    check(way_of(addr("26.1.2.3",1))=="private network"&&way_of(addr("25.1.2.3",1))=="private network"&&way_of(addr("192.168.1.2",1))=="home network"&&way_of(addr("81.2.69.142",1))=="internet","names of the ways");
     Pretend post;Echo game;
     const auto config=[&](bool host,const S& c){Config q;q.host=host;q.code=c;q.game_port=host?game.port:0;q.port=0;q.board=post.board();q.use_lan=true;q.stun.clear();return q;};
     {   // the same network

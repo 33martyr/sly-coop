@@ -59,7 +59,7 @@ W told(const gate::Status& s,bool host,const W& code){
     case State::linked:return L"Connected to your friend ("+way+ping+L").";
     case State::reaching:return L"Found your friend. Making the connection\u2026";
     case State::lost:return L"The connection was lost. Trying again\u2026";
-    case State::failed:return W(L"Found your friend, but the two routers do not let you through to each other.")+L" Free way out: both open Radmin VPN or Hamachi in the same network there, then try again. This launcher finds it by itself.";
+    case State::failed:return W(L"Found your friend, but the two routers do not let you through to each other.")+L" Let another friend host, or let one of you use another network (home internet instead of mobile data), then try again.";
     case State::refused:return s.why=="full"?L"That room is full (8 players).":s.why=="version"?L"Your friend has another version of Sly Co-op. You both need the same one.":L"That room plays the other game.";
     default:return L"Looking for the room\u2026 Your friend has to press Host and play first.";}
 }
@@ -206,7 +206,7 @@ void paint(Graphics& g){
             }else{
                 const wchar_t* lines[]{host?L"1.  Press Host and play.":L"1.  Paste the code your friend sent you.",host?L"2.  Send the code to your friend. That is all they need.":L"2.  Press Join and play. The rest happens by itself."};
                 for(int k=0;k<2;++k)text(g,lines[k],RectF(x,h-(host?290.f:284.f)+float(k)*(host?21.f:24.f),rx-x-16,24),15,Ink);
-                text(g,L"Free, nothing to install. Works over your home network and the internet. Radmin VPN and Hamachi are used by themselves when they are open.",RectF(x,h-(host?246.f:228.f),rx-x-16,38),13,Dim,FontStyleRegular,StringAlignmentNear,StringAlignmentNear,true);
+                text(g,L"Free, nothing to install. Works over your home network and the internet.",RectF(x,h-(host?246.f:228.f),rx-x-16,38),13,Dim,FontStyleRegular,StringAlignmentNear,StringAlignmentNear,true);
             }
             flip(Manual,h-180,manual,L"Connect by address instead (for experts)");
             if(host&&!manual)flip(Everybody,h-208,everybody,L"Let everybody join: show my room in the list");

@@ -19,7 +19,7 @@ It adds co-op to [SafeHouse](https://github.com/FridiNaTor1/SafeHouse). **You ne
 - Dual canes for Sly in both games
 - Belt emblems, masks and effects, drawn for this mod
 - Object builder: place, resize and light things for everyone to see; also a DJ table, TVs with the game's own films, and a mirror to change your look
-- One code to join, over the home network or the internet; Radmin VPN and Hamachi are found by themselves
+- One code to join, over the home network or the internet
 - A list of open rooms for those who want to play with anybody; off unless the host turns it on
 - Chat, and a host who can remove or ban players
 

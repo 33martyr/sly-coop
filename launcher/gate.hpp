@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Sly2 Open Co-op contributors
 #pragma once
 // Two launchers find each other by the room code and carry the game's connection between them, over whatever way works:
-// the home network, Radmin VPN, Hamachi, or straight through the internet. The games themselves only talk to their own PC.
+// the home network, or straight through the internet. The games themselves only talk to their own PC.
 //
 //   Note      a small sealed letter with a player's addresses. It goes to everybody on the local networks, and through a
 //             public message board (ntfy.sh) under a name made from the code. Only somebody with the code can read it.
@@ -172,7 +172,7 @@ public:
 enum class State:U8{starting,waiting,searching,reaching,linked,lost,refused,failed};
 struct Status{State state=State::starting;int friends=0,ping=0;S way,why;U8 game=0;bool board=false,strict=false;};   // strict: this router gives every friend another door
 inline S way_of(const Addr& a){   // by the address the friend answers from
-    const auto* b=reinterpret_cast<const U8*>(&a.ip);if(b[0]==26)return "Radmin VPN";if(b[0]==25)return "Hamachi";if(b[0]==100&&b[1]>=64&&b[1]<128)return "private network";
+    const auto* b=reinterpret_cast<const U8*>(&a.ip);if(b[0]==26||b[0]==25||(b[0]==100&&b[1]>=64&&b[1]<128))return "private network";
     const auto r=guard::reach(net::ip_of(sock(a)));return r==guard::Reach::this_pc?"this PC":r==guard::Reach::home?"home network":"internet";}
 struct Config{bool host=false;U8 game=2;unsigned game_port=0,port=usual_port;S code;Board board;bool use_board=true,use_lan=true;std::vector<std::pair<S,unsigned>> stun{{"stun.l.google.com",19302},{"stun.cloudflare.com",3478}};std::vector<Addr> extra;   // more addresses of this PC (a port the router opened)
     std::function<int(SOCKET,const char*,int,const sockaddr_in&)> post;std::function<bool(char*,int&,sockaddr_in&)> got;};   // post: the test's bad line
@@ -183,7 +183,7 @@ class Gate{
     std::map<U32,std::unique_ptr<Peer>> peers_;std::vector<Addr> own_;std::map<U32,Addr> outside_;std::map<U64,Letter> answered_;std::vector<std::pair<sockaddr_in,std::array<U8,12>>> stun_;std::set<U32> stunAsked_;
     U64 guest_=0;long long hello_=0,asked_=0,looked_=0,since_=0;unsigned local_=0;int hellos_=0;U8 why_=0;
     void send(Span b,const Addr& a){auto s=sock(a);if(c_.post)(void)c_.post(udp_,reinterpret_cast<const char*>(b.data()),int(b.size()),s);else (void)sendto(udp_,reinterpret_cast<const char*>(b.data()),int(b.size()),0,reinterpret_cast<sockaddr*>(&s),sizeof s);}
-    void look(){   // this PC's addresses: home network, Radmin, Hamachi, whatever is there
+    void look(){   // this PC's addresses: home network and any other it has
         ULONG n=65536;Bytes b(n);auto* a=reinterpret_cast<IP_ADAPTER_ADDRESSES*>(b.data());const ULONG f=GAA_FLAG_SKIP_ANYCAST|GAA_FLAG_SKIP_MULTICAST|GAA_FLAG_SKIP_DNS_SERVER;std::vector<Addr> v,all;
         ULONG e=GetAdaptersAddresses(AF_INET,f,nullptr,a,&n);if(e==ERROR_BUFFER_OVERFLOW){b.resize(n);a=reinterpret_cast<IP_ADAPTER_ADDRESSES*>(b.data());e=GetAdaptersAddresses(AF_INET,f,nullptr,a,&n);}
         if(e==NO_ERROR)for(;a;a=a->Next)if(a->OperStatus==IfOperStatusUp&&a->IfType!=IF_TYPE_SOFTWARE_LOOPBACK)for(auto* u=a->FirstUnicastAddress;u;u=u->Next){auto q=*reinterpret_cast<const sockaddr_in*>(u->Address.lpSockaddr);if(guard::reach(net::ip_of(q))==guard::Reach::invalid)continue;
@@ -225,7 +225,7 @@ class Gate{
     // Inside a sealed packet: 1 are you there / 2 yes (time) / 3 a piece / 4 what arrived / 5 goodbye.
     void say(Peer& p,Span body,const Addr& a,long long t){send(p.seal(body),a);p.said=t;}
     void probe(Peer& p,const Addr& a,long long t){Out o;o.u8(1).u64(U64(t));say(p,o.b,a,t);}
-    static int worth(const Addr& a){const S w=way_of(a);return w=="this PC"||w=="home network"?0:w=="internet"?1:2;}   // Radmin and Hamachi may go through somebody's server
+    static int worth(const Addr& a){const S w=way_of(a);return w=="this PC"||w=="home network"?0:w=="internet"?1:2;}   // other private networks may go through somebody's server
     void packet(Span b,const Addr& from,long long t){
         In h{b};h.u8();const auto i=peers_.find(h.u32());if(i==peers_.end())return;Peer& p=*i->second;const auto body=p.unseal(b);if(!body)return;p.heard=t;p.lastFrom=from;if(from==p.use)p.useHeard=t;add(p,from);In q{*body};const U8 kind=q.u8();
         if(kind==1){Out o;o.u8(2).u64(q.u64()).u8(p.open&&p.use==from);say(p,o.b,from,t);if(!p.open)probe(p,from,t);}
