@@ -1,0 +1,25 @@
+name: Mark the latest release
+
+# Runs only when this file changes: gives the release named here the "Latest" label and the notes in release/NOTES.md. Its files stay as they are.
+on:
+  push:
+    branches: [main]
+    paths: [.github/workflows/latest.yml]
+
+permissions:
+  contents: write
+
+jobs:
+  latest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      TAG: v0.27.0
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Fetch the notes
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Label the release
+        run: gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --prerelease=false --latest --notes-file release/NOTES.md

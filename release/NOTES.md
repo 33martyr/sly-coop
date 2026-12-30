@@ -13,6 +13,6 @@ Co-op for **Sly 2** and **Sly 3** on SafeHouse 0.5.469, with one launcher for bo
 
 **R26 and R27 can play together.** Older versions cannot join.
 
-**Good to know:** this is a pre-release. It is tested with two and three games on one PC, and was played once on two PCs on two networks, joined by code. Joining through Radmin VPN or Hamachi has not been tried yet, nor the open list with strangers. A mission left half-way starts again. Windows may warn about the files because they are not signed.
+**Good to know:** it is tested with two and three games on one PC, and was played once on two PCs on two networks, joined by code. The open list with strangers has not been tried yet. A mission left half-way starts again. Windows may warn about the files because they are not signed.
 
 Made on [SafeHouse](https://github.com/FridiNaTor1/SafeHouse) by FridiNaTor1 and contributors: the game files are SafeHouse 0.5.469 with our co-op added. The features are modelled on [Bandwidth of Thieves](https://github.com/Jedebiah/Sly-2-Bandwidth-of-Thieves-Multiplayer-Mod) by Jedebiah. An unofficial fan project, not associated with Sony.

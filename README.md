@@ -6,7 +6,7 @@ It adds co-op to [SafeHouse](https://github.com/FridiNaTor1/SafeHouse). **You ne
 
 **[Download](https://github.com/33martyr/sly-coop/releases)** · **[Install and play](docs/INSTALL.md)** · **[What works and what is missing](docs/status.md)**
 
-> This is a pre-release. It is tested with two and three games on one PC, and was played once on two PCs on two networks, joined by code.
+> It is tested with two and three games on one PC, and was played once on two PCs on two networks, joined by code.
 
 ## What it does
 
