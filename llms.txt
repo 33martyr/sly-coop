@@ -1,0 +1,22 @@
+# Sly Co-op
+
+> Free, open-source online co-op (multiplayer) mod for Sly 2: Band of Thieves and Sly 3: Honour Among Thieves (Honor Among Thieves in the USA) on Windows PC. One launcher for both games, up to eight players in a room, joined with a code.
+
+- Runs on SafeHouse 0.5.469, the PC versions of Sly 2 and Sly 3 by FridiNaTor1 and contributors. It is not a PCSX2 or console mod.
+- Every player needs Windows 10 or 11 (64-bit), SafeHouse and their own legally obtained European ISO (Sly 2 SCES-52529, Sly 3 SCES-53409). USA discs do not work with co-op yet. No game files are included.
+- Tested with two and three players; eight is the limit of a room.
+- Features: shared missions, guards and loot, playable guards and bosses, colours and outfits for every character, PvP, Cops and Robbers, dual canes, object builder, chat, open rooms.
+- Modelled on Bandwidth of Thieves, the original Sly 2 multiplayer mod by Jedebiah, but a separate project with its own code.
+- Unofficial fan project, not associated with Sony. Its own code is under the MIT licence.
+
+## Guides
+
+- [Overview and questions](https://raw.githubusercontent.com/33martyr/sly-coop/main/README.md): what the mod does, keys, common questions
+- [Requirements](https://raw.githubusercontent.com/33martyr/sly-coop/main/REQUIREMENTS.md): what every player needs
+- [Install and play](https://raw.githubusercontent.com/33martyr/sly-coop/main/docs/INSTALL.md): setup, hosting, joining, connection problems
+- [What works and what is missing](https://raw.githubusercontent.com/33martyr/sly-coop/main/docs/status.md): changes by version and known gaps
+- [Credits](https://raw.githubusercontent.com/33martyr/sly-coop/main/CREDITS.md): SafeHouse, Bandwidth of Thieves and others
+
+## Download
+
+- [Latest release](https://github.com/33martyr/sly-coop/releases/latest): the zip for Windows

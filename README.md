@@ -1,6 +1,6 @@
-# Sly Co-op
+# Sly Co-op: online multiplayer mod for Sly 2 and Sly 3 on PC
 
-Play **Sly 2: Band of Thieves** and **Sly 3: Honour Among Thieves** together on PC. One launcher for both games, up to eight players in a room.
+Sly Co-op is a free, open-source **Sly Cooper co-op mod**. It lets up to eight players play **Sly 2: Band of Thieves** and **Sly 3: Honour Among Thieves** (*Honor Among Thieves* in the USA) together online on a Windows PC, with one launcher for both games and one code to join.
 
 It adds co-op to [SafeHouse](https://github.com/FridiNaTor1/SafeHouse). **You need SafeHouse and your own legally obtained disc image**: see [REQUIREMENTS.md](REQUIREMENTS.md). No game files are included.
 
@@ -35,6 +35,29 @@ It adds co-op to [SafeHouse](https://github.com/FridiNaTor1/SafeHouse). **You ne
 | T | Chat |
 | End | Object builder |
 | F10 | SafeHouse's debug menu, when switched on in the launcher's Game options (F1 is then a free camera) |
+
+## Questions
+
+**Can you play Sly 2 or Sly 3 online with friends?**
+Yes, on PC, with this mod. The original games have no online co-op. One player hosts a room and sends a code; the others paste it.
+
+**How many players?**
+Up to eight in a room. So far it is tested with two and three.
+
+**Is it free?**
+Yes, and there is no server to pay for or port to open. If two routers do not let you through, see [Friends on another PC](docs/INSTALL.md#friends-on-another-pc).
+
+**Does it work on PCSX2, PS2, PS3 or Steam Deck?**
+It does not run on PCSX2 or on a console: it is made for SafeHouse, the PC versions of the games, on Windows 10 and 11. Steam Deck and Linux have not been tried.
+
+**Does it work with the first Sly Cooper or Thieves in Time?**
+No, only Sly 2 and Sly 3.
+
+**Do I need the games?**
+Yes, your own European disc image of each game you want to play. USA discs do not work with co-op yet. See [REQUIREMENTS.md](REQUIREMENTS.md).
+
+**Is it the same as Bandwidth of Thieves?**
+No. That is Jedebiah's original multiplayer mod for Sly 2. This one is a separate project modelled on it, with its own code, and it also covers Sly 3.
 
 ## In this repository
 
