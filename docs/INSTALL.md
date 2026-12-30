@@ -7,6 +7,10 @@ Check [REQUIREMENTS.md](../REQUIREMENTS.md) first.
 3. Pick Sly 2 or Sly 3 and choose your ISO once. If SafeHouse has not installed that game, the launcher unpacks it the first time (a few minutes, about 5 GB).
 4. One player opens **Host a room** and presses **Host and play**. They send the room code to the others, who paste it in **Join a room** and press **Join and play**. The **Play** page is for playing alone.
 
+## Updating to a new version
+
+Your progress, looks and unpacked games are in the folder `local` next to the launcher. Close the game and the launcher, unpack the new version, and move the old `local` folder into the new folder before you open the new launcher.
+
 ## Friends on another PC
 
 The room code is enough, on the same home network and over the internet. It is free, and there is nothing else to install. Everyone needs the same version of the mod. Keep the launcher open while you play: it holds the connection.

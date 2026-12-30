@@ -1,6 +1,9 @@
-# What works and what is missing (R27)
+# What works and what is missing (R28)
 
 Everything in the [README](../README.md) works with two or three games on one PC, checked by automatic tests for both games.
+
+New in R28:
+- Both games: nobody stays stuck at "Job complete!" when a friend leaves the finished mission a moment earlier.
 
 New in R27:
 - Sly 3: Carmelita in Cops and Robbers no longer shows her line of sight and her kick streaks as plates around her.

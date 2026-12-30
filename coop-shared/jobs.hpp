@@ -19,6 +19,8 @@ using I32=std::int32_t;
 #if COOP_SLY3
 inline I32 job(SW*){return g_tasks3.pjobCur?g_tasks3.pjobCur->oid:-1;}
 inline I32 task(SW*){return g_tasks3.ptaskActive?g_tasks3.ptaskActive->oid:-1;}
+// A finished mission shows its stamp, then starts the step that leads out of it: only its own game may do that step.
+inline bool ending(SW*){for(const auto& j:g_tasks3.ajob)if(j&&(j->nEnd==1||j->nEnd==2||j->nEnd==8))return true;return false;}
 inline bool busy(){return g_tasks3.fBusy;}
 inline bool unpaused(){return true;}   // c84 only stops the guards; Sly 3 missions keep it on in normal play
 template<class F> void each(SW*,F f){for(const auto& p:g_tasks3.atask)if(p&&p->oid>0&&p->nState>=-1&&p->nState<=3)f(p->oid,p->nState);}
@@ -39,6 +41,7 @@ inline void take(SW* sw,const std::unordered_map<I32,int>& want,I32 job,I32 task
 #else
 inline I32 job(SW* sw){return sw&&sw->tasks.pjobCur?sw->tasks.pjobCur->oid:-1;}
 inline I32 task(SW* sw){return sw&&sw->tasks.ptaskCur?sw->tasks.ptaskCur->oid:-1;}
+inline bool ending(SW* sw){for(LO* lo:sw->mpcidaplo[0x84])if(auto* j=dynamic_cast<JOB*>(lo);j&&j->nSeq)return true;return false;}
 inline bool busy(){return g_taskmgr.fBusy;}
 inline bool unpaused(){return g_gamepause.c84==0;}
 template<class F> void each(SW* sw,F f){for(LO* lo:sw->mpcidaplo[0x85])if(auto* p=dynamic_cast<TASK*>(lo);p&&p->oid>0&&!p->fMission&&p->nState>=-1&&p->nState<=3)f(p->oid,p->nState);}

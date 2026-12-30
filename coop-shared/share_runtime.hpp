@@ -279,7 +279,12 @@ class Runtime {
     static bool quiet(){return !g_transition.fPending&&g_transition.wipes!=WIPES_Out&&!jobs::busy();}
     void step_tasks(mo::Runtime& motor,const Header& h,U64 now){
         if(!quiet())return;
-        if(!self_)take_done(now);
+        // While the stamp of a finished mission shows, a friend who was quicker must not close the step that leads out of it:
+        // this game would wait for that step for ever.
+        static const bool before=std::getenv("S2COOP_TESTOLDEND")!=nullptr;static const char* quick=std::getenv("S2COOP_TESTQUICK");   // tests: without this rule; a friend who is always quicker
+        const bool stamp=jobs::ending(sw_),ending=stamp&&!before;
+        if(quick&&stamp&&NTaskStateOid(std::atoi(quick),nullptr)==1){if(!self_)done_[std::atoi(quick)]={1,now};else if(host_)for(auto& r:host_->rows)if(r.oid==std::atoi(quick))r.state=3;}
+        if(!self_&&!ending)take_done(now);
         Tasks t;t.job=jobs::job(sw_);t.task=jobs::task(sw_);t.attempt=U16(serial_);
         jobs::each(sw_,[&](I32 oid,int state){if(t.rows.size()<max_tasks)t.rows.push_back({oid,std::int8_t(state)});});
         if(!self_){
@@ -295,7 +300,7 @@ class Runtime {
             }
             taskPrev_[r.oid]=r.state;
         }
-        if(!host_||now-pullAt_<50)return;pullAt_=now;
+        if(ending||!host_||now-pullAt_<50)return;pullAt_=now;
 #if COOP_SLY3
         // The host's room decides. In free roam nothing is open there; a guest who chose free roam and comes into a room
         // with missions loads the host's progress once.
