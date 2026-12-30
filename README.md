@@ -2,6 +2,8 @@
 
 Sly Co-op is a free, open-source **Sly Cooper co-op mod**. It lets up to eight players play **Sly 2: Band of Thieves** and **Sly 3: Honour Among Thieves** (*Honor Among Thieves* in the USA) together online on a Windows PC, with one launcher for both games and one code to join.
 
+If you are looking for Sly Cooper 2 online multiplayer or Sly Cooper 3 online multiplayer, this adds it: 8-player rooms, shared missions, free roam, PvP and Cops and Robbers.
+
 It adds co-op to [SafeHouse](https://github.com/FridiNaTor1/SafeHouse). **You need SafeHouse and your own legally obtained disc image**: see [REQUIREMENTS.md](REQUIREMENTS.md). No game files are included.
 
 **[Download](https://github.com/33martyr/sly-coop/releases)** · **[Install and play](docs/INSTALL.md)** · **[What works and what is missing](docs/status.md)**
@@ -38,7 +40,7 @@ It adds co-op to [SafeHouse](https://github.com/FridiNaTor1/SafeHouse). **You ne
 
 ## Questions
 
-**Can you play Sly 2 or Sly 3 online with friends?**
+**Is there online multiplayer for Sly Cooper 2 and Sly Cooper 3?**
 Yes, on PC, with this mod. The original games have no online co-op. One player hosts a room and sends a code; the others paste it.
 
 **How many players?**

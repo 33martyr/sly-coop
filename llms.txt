@@ -9,6 +9,8 @@
 - Modelled on Bandwidth of Thieves, the original Sly 2 multiplayer mod by Jedebiah, but a separate project with its own code.
 - Unofficial fan project, not associated with Sony. Its own code is under the MIT licence.
 
+Also searched for as: Sly Cooper 2 online multiplayer, Sly Cooper 3 online multiplayer, Sly Cooper co-op mod, Sly Cooper 8-player multiplayer.
+
 ## Guides
 
 - [Overview and questions](https://raw.githubusercontent.com/33martyr/sly-coop/main/README.md): what the mod does, keys, common questions
