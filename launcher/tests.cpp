@@ -17,7 +17,7 @@ std::string iso_with(const std::string& boot){   // a very small ISO 9660 image 
 }
 void path_fixture(const fs::path& where){
     const auto f=where/L"fixture paths (Falcão テスト)";std::error_code e;fs::remove_all(f,e);
-    put(f/L"Mod"/L"game"/L"Sly2-Release.exe");put(f/L"Mod"/L"game"/L"Sly3-Release.exe");put(f/L"Dev"/L"dist"/L"sly2-r28"/L"Sly2-Release.exe");
+    put(f/L"Mod"/L"game"/L"Sly2-Release.exe");put(f/L"Mod"/L"game"/L"Sly3-Release.exe");put(f/L"Dev"/L"dist"/L"sly2-r29"/L"Sly2-Release.exe");
     for(auto n:{L"Sly2-Release.exe",L"SDL2.dll",L"avcodec-61.dll",L"avutil-59.dll",L"swscale-8.dll",L"libc++.dll",L"libunwind.dll",L"libwinpthread-1.dll"})put(f/L"Safe House"/L"bin"/n);
     const auto eu=iso_with("SCES_525.29"),us=iso_with("SCUS_973.16");
     const auto inst=f/L"Safe House"/L"data"/L"installations";put(f/L"Safe House"/L"portable.txt");const auto d2=inst/L"sly2";

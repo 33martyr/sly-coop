@@ -163,7 +163,7 @@ void paint(Graphics& g){
     }
     g.DrawLine(&ln,15.f,h-204,side-15,h-204);
     {const RectF r(8,h-90,side-16,48);if(hover==Quit||focus==Quit)box(g,r,10,C(12,20,40));icon(g,0xE7E8,RectF(20,h-90,28,48),17,Soft);text(g,L"Quit",RectF(58,h-90,120,48),15,Soft);hot(Quit,r);}
-    text(g,L"R28",RectF(21,h-34,60,20),12,Dim);
+    text(g,L"R29",RectF(21,h-34,60,20),12,Dim);
     const float x=side+48,rx=w-48-340;
     if(page==Page::play||page==Page::host||page==Page::join){
         const bool ready=!busy;
@@ -305,7 +305,7 @@ void run(bool dry){
         if(way&&s.role==Role::guest)p.plan->environment[L"S2COOP_MOTOR_PORT"]=std::to_wstring(way->local_port());
         const Profile profile(*p.plan);if(!profile.error().empty())return stop(profile.error());
         p.plan->folder=profile.path();p.plan->arguments.push_back(L"--user-dir");p.plan->arguments.push_back(profile.path().native());
-        std::ofstream file(profile.path()/L"coop.log",std::ios::binary);file<<"Sly Co-op R28, "<<(s.game==Game::three?"Sly 3":"Sly 2")<<'\n';
+        std::ofstream file(profile.path()/L"coop.log",std::ios::binary);file<<"Sly Co-op R29, "<<(s.game==Game::three?"Sly 3":"Sly 2")<<'\n';
         // The game prints a lot: keep what helps, and never let the window fall behind.
         auto keep=[&](const std::string& t){
             if(t.starts_with("[Share] guard "))return;
