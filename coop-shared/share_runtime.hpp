@@ -19,6 +19,8 @@
 #include "cops.hpp"
 #include "save.hpp"
 #include "dual.hpp"
+#include "walk.hpp"
+#include "lead_wire.hpp"
 #include "platform.h"
 #include "pccharacter.h"
 #include "pcloader.h"
@@ -60,6 +62,7 @@ class Runtime {
     struct Entry {
         LO* lo{};LO* proxy{};Gid gid;U16 rev{};U8 owner{};bool spawned{},dead{},engaged{};
         glm::vec3 pos{0.f},vel{0.f};float yaw{};U64 mask{};U64 rowAt{},changedAt{},missingAt{};
+        int lent{-1};   // its runner, while a scene here needs it to act by itself
         KINDE* playing{};int pocket{};   // prizes gone, as its runner says
     };
     std::map<Gid,Entry> guards_;std::unordered_map<const LO*,Gid> byLo_;std::map<Gid,U64> retry_;
@@ -182,7 +185,7 @@ class Runtime {
     void send_guards(mo::Runtime& motor,const Header& h){
         std::vector<Guard> out;
         for(auto& [id,e]:guards_){
-            if(e.owner!=self_||out.size()>=max_guards)continue;GUARD* pg=PguardFromLo(e.lo);if(!pg)continue;
+            if(e.owner!=self_||e.lent>=0||out.size()>=max_guards)continue;GUARD* pg=PguardFromLo(e.lo);if(!pg)continue;
             const auto p=PosLoWorld(e.lo);Guard g;g.gid=id;g.rev=e.rev;g.oid=e.lo->oid;g.proxy=e.proxy?e.proxy->oid:0;
             g.x=p.x;g.y=p.y;g.z=p.z;g.yaw=RadGuardHeading(pg);g.mask=pg->grfState;g.mode=std::int8_t(pg->nMode);
             g.hp=std::int16_t(std::clamp(pg->n33C,-32000,32000));g.pocket=U8(std::clamp(PocketOf(e.lo).i,0,8));
@@ -195,7 +198,19 @@ class Runtime {
         }
         (void)motor.share_send(encode(h,std::span<const Guard>(out)));
     }
+    // A scene has guards of its own, and waits for what they do. Run by a friend's game they never do it here, so for as long
+    // as a scene holds the controls every guard acts in this game, and what the friends say about them waits.
+    bool acting_{};
+    void scene_guards(U64 now){
+        const bool on=FCutsceneActive()&&!(g_grfjoyt&2);if(on==acting_)return;acting_=on;unsigned n=0;
+        for(auto& [id,e]:guards_){
+            if(on){if(e.owner!=self_&&!e.dead&&live(e.lo)){const int was=e.owner;to_local(e,now);e.lent=was;++n;}}
+            else if(e.lent>=0){GUARD* pg=live(e.lo)?PguardFromLo(e.lo):nullptr;if(pg&&!pg->f330){e.owner=U8(e.lent);e.changedAt=now;to_mirror(e);++n;}e.lent=-1;}
+        }
+        if(n)std::fprintf(stderr,"[Share] slot=%u: %u guards %s\n",self_,n,on?"act here for a scene":"back to their players");
+    }
     void step_guards(mo::Runtime& motor,const slycoop::bus05469::SessionContext& c,const Header& h,U64 now){
+        scene_guards(now);if(acting_){if(now-guardsAt_>=60){guardsAt_=now;send_guards(motor,h);}return;}
         const LO* player=PloPoCurrent(sw_);if(!player)return;const glm::vec3 me=PosLoWorld(player);
         for(auto i=guards_.begin();i!=guards_.end();){auto next=std::next(i);if(!live(i->second.lo))forget(Gid(i->first));i=next;}
         for(GUARD* pg:std::vector<GUARD*>(ApguardActive())){
@@ -257,7 +272,54 @@ class Runtime {
         CutCm(&g_cm);return PloPoCurrent(sw)==next;
     }
     // The host's mission may be made for someone else. A guest plays it as the character they came as.
-    void keep_own(U64 now){if(self_&&own_>0){keep_=true;keepAt_=now;tries_=0;}}
+    // Who was still choosing has no thief of their own yet: the mission says who they are until it is over.
+    bool anyone_{};int given_{};   // given: whom the mission made of this guest last (class)
+    void keep_own(U64 now){if(self_&&own_>0&&!anyone_){keep_=true;keepAt_=now;tries_=0;}}
+    // A scene of the mission is written for its own thief. With another one in their place it waits for ever and the
+    // controls stay locked, so for that long a guest is who the host is; their own character comes back afterwards.
+    U64 castAt_{};bool cast_{};
+    U64 outOfHouse_{};
+    void lend(SW* sw,U64 now,bool soon=false){   // soon: the mission is about to begin here
+        LO* cur=PloPoCurrent(sw);const U8 code=heroes_[0];   // as heard in this map: who they were in the last one says nothing
+        // Still choosing in the safe house (Sly 2's 0x46) is no thief at all: the mission takes them along as the host's.
+        const bool choosing=cur&&cur->Cid()==COOPCID(0x46);
+        if(!self_||!cur||!code||(!soon&&jobs::job(sw)<=0)||(!choosing&&(cur->Cid()<COOPCID(0x35)||cur->Cid()>COOPCID(0x37))))return;
+        int want=code>=COOPCID(0x35)&&code<=COOPCID(0x37)?int(code):COOPCID(0x35);
+        if(!soon&&given_&&host_&&host_->task!=jobs::task(sw))want=given_;   // the host is somewhere else in the mission
+        if(cur->Cid()==want)return;
+        const auto& v=sw->mpcidaplo[want];if(v.empty()||!v.front())return;
+        const I32 was=cur->oid,to=v.front()->oid;if(choosing)anyone_=true;else if(own_<=0)own_=was;
+        bool ok;
+        if(choosing){   // out of the safe house, to the host
+            LO* me=v.front();if(!me->fInWorld)AddLo(sw,me);EnablePo(sw,me,1);ok=PloPoCurrent(sw)==me;
+            if(ok&&motor_)if(auto o=peer_pos(*motor_,0))cops::put(me,*o+glm::vec3(60,60,20));
+        }else ok=become(sw,to);
+        keep_own(now);std::fprintf(stderr,"[Share] slot=%u is %d for a scene of the mission (was %d): %d\n",self_,to,was,int(ok));
+    }
+    // A scene that can not end any more: a friend closed the step while its people were still on their way here. Skipping it
+    // runs through minutes of the game without an end, or the others have long gone on. This player then starts again
+    // from where the room is, instead of standing without controls for ever.
+    U64 fastAt_{},behindAt_{},curedAt_{};
+    bool step_fast(U64 now){
+        const bool on=FCutsceneActive()&&!(g_grfjoyt&2)&&!g_transition.fPending&&g_transition.wipes!=WIPES_Out;
+        if(!on||!g_fSkipCutFast)fastAt_=0;else if(!fastAt_)fastAt_=now;
+        return on;
+    }
+    void step_stuck(SW* sw,U64 now){
+        const bool on=step_fast(now);
+        bool behind=false;
+        if(on&&self_&&host_){const I32 t=jobs::task(sw);behind=jobs::job(sw)<0?host_->job<0:host_->job!=jobs::job(sw)||std::any_of(host_->rows.begin(),host_->rows.end(),[&](const auto& r){return r.oid==t&&r.state>=2;});}
+        if(!behind)behindAt_=0;else if(!behindAt_)behindAt_=now;
+        if((!fastAt_||now-fastAt_<7000)&&(!behindAt_||now-behindAt_<45000))return;
+        if(!OpenShareProgress()||(curedAt_&&now-curedAt_<30000))return;
+        curedAt_=now;fastAt_=behindAt_=0;std::fprintf(stderr,"[Share] slot=%u: a scene does not end, starts again (job %d)\n",self_,jobs::job(sw));
+        if(self_&&host_){matchedAt_=now;keep_own(now);match_host(0);}
+        else if(!self_){if(jobs::job(sw)>0)jobs::again(sw);else RequestWorldWarp(sw,int(sw->filter));}
+    }
+    void step_cast(SW* sw,U64 now){
+        if(!self_||!OpenShareProgress()||jobs::job(sw)<=0||!FCutsceneActive()||(g_grfjoyt&2)){castAt_=0;cast_=false;return;}
+        if(!castAt_)castAt_=now;if(!cast_&&heroes_[0]){cast_=true;lend(sw,now);}
+    }
     void step_hero(mo::Runtime& motor,SW* sw,const Header* h,U64 now){
         ++steps_;LO* cur=PloPoCurrent(sw);const int cid=cur?cur->Cid():0;const bool hero=cid>=COOPCID(0x35)&&cid<=COOPCID(0x37);
         if(static const char* test=std::getenv("S2COOP_BECOME");test&&hero)   // tests: "OID@STEP;..."
@@ -266,17 +328,23 @@ class Runtime {
         if(hero&&!keep_)own_=cur->oid;
         const U8 code=cid==COOPCID(0x35)&&IdefPcCharPuppet()>=0&&IdefPcCharPuppet()<35?U8(0x61+IdefPcCharPuppet()):U8(cid);
         if(h&&hero&&(sentHero_!=code||now-heroAt_>=500)&&motor.share_send(encode_hero(*h,code))){sentHero_=code;heroAt_=now;}
+        if(jobs::job(sw)<0){anyone_=false;given_=0;}
         if(!keep_)return;
         const bool free=hero&&NPoEnabled(cur)==1&&g_grfjoyLock==0&&g_gamepause.c78==0&&g_gamepause.c7C==0&&jobs::unpaused()&&quiet()&&g_transition.wipes==WIPES_Idle&&!FCutsceneActive()&&!FMenuShown();
         if(!free){freeAt_=0;return;}
         if(!freeAt_)freeAt_=now;
         if(cur->oid==own_){if(now-freeAt_>4000&&now-keepAt_>4000)keep_=false;return;}
-        if(now-freeAt_<400||now-switchAt_<1500)return;
+        if(now-freeAt_<2500||now-switchAt_<1500)return;   // a step and the scene of the next one can lie a second apart
         if(tries_++>=12){keep_=false;return;}
-        switchAt_=now;const int was=cur->oid;const bool ok=become(sw,own_);
+        switchAt_=now;const int was=cur->oid;given_=cur->Cid();const bool ok=become(sw,own_);
         std::fprintf(stderr,"[Share] stays as %d in the host's mission (was given %d): %d\n",own_,was,int(ok));
     }
     static bool quiet(){return !g_transition.fPending&&g_transition.wipes!=WIPES_Out&&!jobs::busy();}
+    // A scene of this player's own step is running. Closing that step under it can leave the scene, and its hold on the
+    // controls, for ever; so what the friends did meanwhile waits for its end (not for ever: some calls just stay up).
+    U64 sceneAt_{};
+    bool scene(U64 now){if(!FCutsceneActive()||(g_grfjoyt&2)||(fastAt_&&now-fastAt_>7000)){   // a camera of the script's own in normal play (a boat, a ride) is no scene
+        sceneAt_=0;return false;}if(!sceneAt_)sceneAt_=now;return now-sceneAt_<40000;}
     void step_tasks(mo::Runtime& motor,const Header& h,U64 now){
         if(!quiet())return;
         // While the stamp of a finished mission shows, a friend who was quicker must not close the step that leads out of it:
@@ -284,23 +352,22 @@ class Runtime {
         static const bool before=std::getenv("S2COOP_TESTOLDEND")!=nullptr;static const char* quick=std::getenv("S2COOP_TESTQUICK");   // tests: without this rule; a friend who is always quicker
         const bool stamp=jobs::ending(sw_),ending=stamp&&!before;
         if(quick&&stamp&&NTaskStateOid(std::atoi(quick),nullptr)==1){if(!self_)done_[std::atoi(quick)]={1,now};else if(host_)for(auto& r:host_->rows)if(r.oid==std::atoi(quick))r.state=3;}
-        if(!self_&&!ending)take_done(now);
+        if(!self_&&!ending&&!scene(now))take_done(now);
         Tasks t;t.job=jobs::job(sw_);t.task=jobs::task(sw_);t.attempt=U16(serial_);
         jobs::each(sw_,[&](I32 oid,int state){if(t.rows.size()<max_tasks)t.rows.push_back({oid,std::int8_t(state)});});
         if(!self_){
             if((!sentTasks_||!(*sentTasks_==t)||now-tasksAt_>=1000)&&now-tasksAt_>=100&&motor.share_send(encode(h,t))){sentTasks_=t;tasksAt_=now;}
             return;
         }
+        if(t.job>0)runLast_=jobs::last(sw_);   // finishing this one wins the mission
         // Steps this player finished, seen as they happen, go to the host. What the host asked for does not come back.
-        for(const auto& r:t.rows){
-            auto old=taskPrev_.find(r.oid);
-            if(old!=taskPrev_.end()&&old->second==1&&r.state>=2){
-                auto a=asked_.find(r.oid);
-                if(a==asked_.end()||a->second<r.state){++cTask_;std::fprintf(stderr,"[Share] slot=%u finished task %d\n",self_,r.oid);(void)motor.share_send(encode_done(h,{r.oid,2}));own_done_[r.oid]={host_?host_->attempt:U16(0),0,now};}
-            }
-            taskPrev_[r.oid]=r.state;
+        own_steps(t.rows,[&](I32 oid){(void)motor.share_send(encode_done(h,{oid,2}));own_done_[oid]={host_?host_->attempt:U16(0),0,now,now,!host_,int(sw_->filter),oid==runLast_};if(oid==runLast_)own_done_[oid].any=true;});
+        // A step begun here first is begun by everybody.
+        if(t.task!=begun_){begun_=t.task;
+            if(t.task>0&&t.job>0&&host_&&t.task!=host_->task&&t.task!=begunFor_&&std::any_of(host_->rows.begin(),host_->rows.end(),[&](const auto& r){return r.oid==t.task&&r.state==1;})){
+                begunAt_=now;std::fprintf(stderr,"[Share] slot=%u began task %d, the host is at %d\n",self_,t.task,host_->task);(void)motor.share_send(lead::encode(h,{0,t.job,t.task}));}
         }
-        if(ending||!host_||now-pullAt_<50)return;pullAt_=now;
+        if(ending||scene(now)||!host_||now-pullAt_<50)return;pullAt_=now;
 #if COOP_SLY3
         // The host's room decides. In free roam nothing is open there; a guest who chose free roam and comes into a room
         // with missions loads the host's progress once.
@@ -310,22 +377,30 @@ class Runtime {
 #endif
         std::unordered_map<I32,int> mine;for(const auto& r:t.rows)mine[r.oid]=r.state;
         // The host may have missed it, in a loading screen: say it again while they stand at that step in the same attempt.
-        for(auto& [oid,d]:own_done_)if(d.times<12&&now-d.at>2500)for(const auto& r:host_->rows)if(r.oid==oid&&r.state==1&&host_->attempt==d.attempt){d.at=now;++d.times;(void)motor.share_send(encode_done(h,{oid,2}));}
+        for(auto& [oid,d]:own_done_)if(d.times<12&&now-d.at>2500&&now-d.born<60000)for(const auto& r:host_->rows)if(r.oid==oid&&(r.state==1||(d.last&&r.state==0))&&(d.any||host_->attempt==d.attempt||d.map!=int(sw_->filter))){d.at=now;++d.times;(void)motor.share_send(encode_done(h,{oid,2}));}
         if(!compared_){
             // A player who joins from another point of the story starts from the host's, in one reload. Playing the
             // missing steps one after the other would run every briefing and job ending on the way.
             compared_=true;unsigned differ=0;
-            for(const auto& r:host_->rows)if(auto m=mine.find(r.oid);m!=mine.end())differ+=(m->second>=2)!=(r.state>=2);
+            for(const auto& r:host_->rows)if(auto m=mine.find(r.oid);m!=mine.end()&&!(m->second>=2&&ahead_of(r.oid,now)))differ+=(m->second>=2)!=(r.state>=2);
             if(differ>1&&(!matchedAt_||now-matchedAt_>30000)){matchedAt_=now;keep_own(now);match_host(differ);return;}
         }
+        // The host's mission is over, but its end happened in a map this player was not in: here it would never close.
+        const I32 end=t.job>0&&host_->job!=t.job?jobs::last(sw_):-1;
+        if(end<=0||std::none_of(host_->rows.begin(),host_->rows.end(),[&](const auto& r){return r.oid==end&&r.state>=2;}))leftAt_=0;
+        else if(!leftAt_)leftAt_=now;
+        else if(now-leftAt_>6000&&(!matchedAt_||now-matchedAt_>20000)){leftAt_=0;matchedAt_=now;keep_own(now);std::fprintf(stderr,"[Share] slot=%u: mission %d is over at the host's\n",self_,t.job);match_host(1);return;}
         for(const auto& r:host_->rows){
             auto m=mine.find(r.oid);if(m==mine.end())continue;const int step=next_step(m->second,r.state);if(step<0)continue;
             asked_[r.oid]=r.state;keep_own(now);(void)FRequestTaskStateOid(r.oid,step);const int after=NTaskStateOid(r.oid,nullptr);
             if(after!=m->second){++cTask_;std::fprintf(stderr,"[Share] slot=%u task %d: %d -> %d from the host\n",self_,r.oid,m->second,after);return;}   // one per step: its successors settle first
         }
-        if(host_->task>0&&host_->task!=t.task)
+        if(host_->task>0&&host_->task!=t.task&&now-begunAt_>=2500&&!(t.task!=begunFor_&&busy_with(t.task)))   // on a step they began themself: they stay on it
             if(auto m=mine.find(host_->task);m!=mine.end()&&m->second==1){
-                keep_own(now);(void)FRequestTaskStateOid(host_->task,4);
+                // Out of the safe house first, and only then into the mission's opening.
+                if(const LO* cur=PloPoCurrent(sw_);cur&&cur->Cid()==COOPCID(0x46)){if(now-outOfHouse_>3000){outOfHouse_=now;lend(sw_,now,true);}return;}
+                if(now-outOfHouse_<900)return;
+                lend(sw_,now);keep_own(now);begunFor_=host_->task;(void)FRequestTaskStateOid(host_->task,4);
                 std::fprintf(stderr,"[Share] slot=%u starts task %d with the host\n",self_,host_->task);
             }
     }
@@ -333,16 +408,80 @@ class Runtime {
         std::unordered_map<I32,int> want;for(const auto& r:host_->rows)want[r.oid]=r.state;
         jobs::take(sw_,want,host_->job,host_->task);
         std::fprintf(stderr,"[Share] slot=%u takes the host's progress: %u steps differed, job=%d\n",self_,differ,host_->job);
-        RequestWorldWarp(sw_,int(world_)-1);
+        const int here=int(world_)-1;if(door_&&int(door_->world)==here&&door_->step<=0&&now_-doorAt_<600000)enter(sw_,here,doorAt_);else RequestWorldWarp(sw_,here);
     }
     // A step a friend finished. It waits while the host sits in a loading screen or has not come to that step yet.
-    U64 freeAt_3{};
-    struct Own{U16 attempt;int times;U64 at;};std::unordered_map<I32,Own> own_done_;
+    U64 freeAt_3{};bool self_was_guest_{};I32 runLast_{-1};
+    struct Own{U16 attempt;int times;U64 at,born;bool any;int map;bool last;};std::unordered_map<I32,Own> own_done_;   // any: finished while the host was in another map
+    bool ahead_of(I32 oid,U64 now)const{const auto i=own_done_.find(oid);return i!=own_done_.end()&&now-i->second.born<60000;}
+    template<class Rows,class F> void own_steps(const Rows& rows,F tell){
+        for(const auto& r:rows){
+            auto old=taskPrev_.find(r.oid);
+            if(old!=taskPrev_.end()&&old->second==1&&r.state>=2){
+                auto a=asked_.find(r.oid);if(a==asked_.end()||a->second<r.state){++cTask_;std::fprintf(stderr,"[Share] slot=%u finished task %d\n",self_,r.oid);tell(r.oid);}
+            }
+            taskPrev_[r.oid]=r.state;
+        }
+    }
+    // The host is in another map, but the mission goes on here: what is finished meanwhile is told when they are back together.
+    void alone_steps(SW* sw,U64 now){
+        if(!quiet()||!OpenShareProgress())return;if(jobs::job(sw)>0)runLast_=jobs::last(sw);
+        if(sw->serial!=aloneSerial_){aloneSerial_=sw->serial;taskPrev_.clear();}
+        std::vector<Task> rows;jobs::each(sw,[&](I32 oid,int state){rows.push_back({oid,std::int8_t(state)});});
+        own_steps(rows,[&](I32 oid){own_done_[oid]={0,0,now,now,true,int(sw->filter),oid==runLast_};});
+    }
+    // The host leaves for another map: the guests hear by which door, and come in by the same one. The map's usual place
+    // can lie right in a way out of a mission's map.
+    void tell_door(mo::Runtime& motor,const Header& h,U64 now){
+        const TRANSREQ* q=g_transition.fPending?&g_transition.req:g_transition.fWipeReq?&g_transition.reqWipe:nullptr;
+        if(self_||!q||(q->flags&2)||!OpenShareProgress()){doorTold_=0;return;}
+        if(doorTold_>=4||now-doorAt_<60)return;
+        const int to=jobs::world_of(q->abChk);if(to<2||to>60||to+1==int(world_))return;
+        const I32 with=jobs::queued();doorAt_=now;++doorTold_;(void)motor.share_send(lead::encode(h,{2,std::max(1,jobs::job(sw_)),with>0?with:0,U8(to),q->oidPoint,q->oidKey}));
+    }
+    U64 now_{};std::optional<lead::Ahead> door_;U64 doorAt_{};int doorTold_{};
+    void enter(SW* sw,int to,U64 now){
+        if(door_&&int(door_->world)==to&&now-doorAt_<120000&&to<int(AwrecWorlds().size())){
+            if(door_->step>0){jobs::start_there(sw,to,door_->step);return;}
+            RequestTransition(sw,AwrecWorlds()[std::size_t(to)].abRecord,door_->point,door_->key,0,778);return;
+        }
+        RequestWorldWarp(sw,to);
+    }
+    // A guest goes through the mission's way to another map: the host hears it while this map still stands, and comes along.
+    void tell_way(mo::Runtime& motor,const Header& h,SW* sw,U64 now){
+        const TRANSREQ* q=g_transition.fPending?&g_transition.req:g_transition.fWipeReq?&g_transition.reqWipe:nullptr;
+        if(!self_||!q||(q->flags&2)||jobs::job(sw)<=0||!OpenShareProgress()){wayTold_=0;return;}
+        if(wayTold_>=3||now-wayAt_<60)return;
+        const int to=jobs::world_of(q->abChk);if(to<2||to+1==int(world_)||to==int(sw->filter)||jobs::step_in(sw,to)<0)return;
+        wayAt_=now;if(motor.share_send(lead::encode(h,{1,jobs::job(sw),jobs::step_in(sw,to),U8(to),q->oidPoint,q->oidKey}))&&!wayTold_++)
+            std::fprintf(stderr,"[Share] slot=%u goes on to world %d (step %d)\n",self_,to,jobs::step_in(sw,to));
+        ledUntil_=now+45000;
+    }
+    static bool busy_with(I32 task){return task>0&&NTaskStateOid(task,nullptr)==1;}
+    // The host's side of both.
+    std::optional<lead::Ahead> way_;U64 wayFrom_{};
+    void receive_ahead(const lead::Ahead& v,U64 now){if(v.kind==2){if(self_){door_=v;doorAt_=now;}return;}if(self_||!OpenShareProgress())return;if(v.kind){if(!way_)wayFrom_=now;way_=v;}else begin_=std::pair{v,now};}
+    std::optional<std::pair<lead::Ahead,U64>> begin_;
+    void come_along(SW* sw,U64 now){
+        if(begin_){const auto& [v,at]=*begin_;
+            if(now-at>40000||jobs::task(sw)==v.step)begin_.reset();
+            else if(busy_with(jobs::task(sw)))begin_.reset();   // the mission has several ways open and the host is on one of them
+            else if(quiet()&&!jobs::ending(sw)&&!scene(now)&&NTaskStateOid(v.step,nullptr)==1){std::fprintf(stderr,"[Share] host: begins task %d with a friend\n",v.step);(void)FRequestTaskStateOid(v.step,4);begin_.reset();}}
+        if(!way_)return;
+        const int to=way_->world;
+        if(now-wayFrom_>60000||jobs::job(sw)!=way_->job||to==int(sw->filter)){way_.reset();return;}
+        if(!quiet()||jobs::ending(sw)||scene(now)||now-wayFrom_<300||jobs::step_in(sw,to)<0||to>=int(AwrecWorlds().size()))return;   // steps still on their way close first
+        std::fprintf(stderr,"[Share] host: goes on to world %d with a friend\n",to);
+        RequestTransition(sw,AwrecWorlds()[std::size_t(to)].abRecord,way_->point,way_->key,0,778);way_.reset();
+    }
+    I32 begun_=-1,begunFor_=-1;U64 leftAt_{},begunAt_{},wayAt_{},ledUntil_{};int wayTold_{};U32 aloneSerial_{};
     struct Done{U8 from;U64 at;};std::unordered_map<I32,Done> done_;
     void receive_done(const Task& r,U8 from,U64 now){static int deaf=std::getenv("S2COOP_TESTDEAF")?std::atoi(std::getenv("S2COOP_TESTDEAF")):0;if(deaf>0){--deaf;std::fprintf(stderr,"[Share] test: missed that task %d was finished\n",r.oid);return;}if(!self_&&done_.size()<64)done_[r.oid]={from,now};}
     void take_done(U64 now){
         for(auto i=done_.begin();i!=done_.end();){const int is=NTaskStateOid(i->first,nullptr);
-            if(is>=2||is<-1||now-i->second.at>45000){i=done_.erase(i);continue;}
+            if(is>=2||is<-1||now-i->second.at>120000){i=done_.erase(i);continue;}
+            if(is==0&&i->first==jobs::last(sw_)&&now-i->second.at>5000){   // a friend has won the mission: everybody has
+                std::fprintf(stderr,"[Share] host: slot=%u won the mission\n",i->second.from);done_.clear();jobs::win(sw_);return;}
             if(is!=1){++i;continue;}
             (void)FRequestTaskStateOid(i->first,2);++cTask_;
             std::fprintf(stderr,"[Share] host: task %d finished by slot=%u, now %d (after %llu ms)\n",i->first,i->second.from,NTaskStateOid(i->first,nullptr),static_cast<unsigned long long>(now-i->second.at));
@@ -353,22 +492,23 @@ class Runtime {
     void unbind(bool world_gone){
         if(!world_gone&&sw_&&sw_==g_psw&&sw_->serial==serial_)for(auto& [id,e]:guards_)if(e.owner!=self_&&!e.dead&&live(e.lo))to_local(e,0);
         lastSeen_={};cops::reset();loot::active=false;loot::reset();things::active=false;things::reset();
-        guards_.clear();byLo_.clear();retry_.clear();heard_={};heroes_={};sentHero_=0;lives_={};lifeAt_=0;near_=-1;baseline_.reset();sentClues_.reset();sentTasks_.reset();host_.reset();
-        taskPrev_.clear();asked_.clear();done_.clear();own_done_.clear();compared_=false;grouped_=false;pause(false);sw_=nullptr;serial_=world_=0;
+        acting_=false;guards_.clear();byLo_.clear();retry_.clear();heard_={};heroes_={};sentHero_=0;lives_={};lifeAt_=0;near_=-1;baseline_.reset();sentClues_.reset();sentTasks_.reset();host_.reset();
+        taskPrev_.clear();asked_.clear();done_.clear();compared_=false;begun_=begunFor_=-1;begin_.reset();grouped_=false;pause(false);sw_=nullptr;serial_=world_=0;
     }
     // A host playing a job can restart it or enter another map. Its guests go along.
     void follow(mo::Runtime& motor,SW* sw,U64 now){
         const auto* c=motor.context();
-        // In free roam too, when the host has gone to another map (Sly 3: coop/room3.hpp does this one).
-        const bool moved=!COOP_SLY3&&c&&c->self&&lastSerial_&&epoch_&&c->self.world_epoch!=epoch_&&sw&&sw->filter+1!=int(c->world);
+        // Without a mission too, when the host has gone to another map or was in another one when this player came in.
+        // A guest who leaves the shared map by themself is left alone.
+        const bool moved=c&&c->self&&(c->self.session!=session_||c->self.world_epoch!=epoch_)&&sw&&sw->filter+1!=int(c->world);
         if(!c||!c->self||!c->self.slot||!(hostJob_>0||moved)||!sw||!c->world||!quiet()||!OpenShareProgress()||!motor.guest_outside()||
             (sw->filter+1==int(c->world)&&sw->serial!=lastSerial_)){outAt_=0;return;}   // already reloaded: its briefing may still be up
         if(!outAt_){outAt_=now;return;}
-        if(now-outAt_<1500||now<followAt_)return;
+        if(now-outAt_<1500||now<followAt_||(now<ledUntil_&&c->self.world_epoch==epoch_)||scene(now))return;   // the host is on the way here
         followAt_=now+8000;if(own_>0){keep_=true;keepAt_=now;tries_=0;}
         std::fprintf(stderr,"[Share] slot=%u follows the host to world=%u\n",c->self.slot,c->world);
         if(sw->filter+1==int(c->world)&&jobs::job(sw)>0)jobs::again(sw);
-        else RequestWorldWarp(sw,int(c->world)-1);
+        else enter(sw,int(c->world)-1,now);
     }
     static I32 mission(SW* sw){return jobs::job(sw);}
     static ACTOR* actor(SW* sw){LO* p=PloPoCurrent(sw);return p&&p->Cid()>=COOPCID(0x35)&&p->Cid()<=COOPCID(0x37)?PactorFromLo(p):nullptr;}
@@ -659,14 +799,17 @@ public:
         dual::way=&clear_way;dual::step(motor,sw);
         step_guest(sw);step_build(motor,sw);motor.roaming(sw&&jobs::job(sw)<0&&hostJob_<0);
         if(!enabled())return;
-        const U64 now=mo::bus::steady_ms();const auto* c=motor.context();motor_=&motor;
+        const U64 now=mo::bus::steady_ms();const auto* c=motor.context();motor_=&motor;walk::frame(now);
         const bool ready=c&&motor.share_ready(sw);
         if(sw_&&(!motor.has_room()||!c||!c->self||sw!=sw_||sw->serial!=serial_||c->self.session!=session_||c->self.slot!=self_||
             c->self.generation!=gen_||c->self.world_epoch!=epoch_||c->world!=world_))unbind(sw!=sw_||!sw||sw->serial!=serial_);
         if(!motor.has_room()){hostJob_=-1;chat::room.reset();}
-        if(!ready){if(sw&&sw==g_psw&&c&&c->self&&c->self.slot)step_hero(motor,sw,nullptr,now);step_rescue(sw,c,nullptr,now);follow(motor,sw,now);return;}
-        outAt_=0;
-        if(!sw_){sw_=sw;serial_=lastSerial_=sw->serial;world_=c->world;epoch_=c->self.world_epoch;session_=c->self.session;self_=c->self.slot;gen_=c->self.generation;}
+        if(!motor.has_room())own_done_.clear();   // (each entry counts for a minute)
+        if(self_&&sw&&sw==g_psw&&jobs::won(sw))ledUntil_=now+30000;   // this player's mission is over: the host's stamp takes its time too
+        if(!ready&&sw&&sw==g_psw&&motor.guest_outside()&&self_was_guest_){(void)step_fast(now);alone_steps(sw,now);}
+        if(!ready){if(walk::mode()&&sw&&sw==g_psw&&motor.has_room())walk::step(sw,motor.room_host()?0:1,1,false,quiet(),now);if(sw&&sw==g_psw&&c&&c->self&&c->self.slot)step_hero(motor,sw,nullptr,now);step_rescue(sw,c,nullptr,now);follow(motor,sw,now);return;}
+        outAt_=0;now_=now;
+        if(!sw_){sw_=sw;serial_=lastSerial_=sw->serial;world_=c->world;epoch_=c->self.world_epoch;session_=c->self.session;self_=c->self.slot;gen_=c->self.generation;self_was_guest_=self_!=0;ledUntil_=0;}
         const Header h{Type::clues,self_,world_,epoch_};
         const LO* player=PloPoCurrent(sw);const glm::vec3 me=player?PosLoWorld(player):glm::vec3(0.f);
         for(const auto& m:motor.take_share()){
@@ -683,7 +826,7 @@ public:
                 if(!self_)(void)motor.share_relay(g->origin,m.data);
                 for(auto& [id,e]:guards_)if(e.owner==g->origin&&!e.missingAt)
                     if(std::none_of(v->begin(),v->end(),[&](const Guard& x){return x.gid==id;}))e.missingAt=now;
-                for(const auto& x:*v)receive_guard(x,g->origin,me,now);
+                if(!acting_)for(const auto& x:*v)receive_guard(x,g->origin,me,now);
             }
             else if(g->type==Type::tasks){if(self_&&!g->origin)if(auto v=tasks(m.data)){hostJob_=v->job;host_=std::move(*v);}}
             else if(g->type==Type::hero){if(auto v=hero(m.data)){heroes_[g->origin]=*v;if(!self_)(void)motor.share_relay(g->origin,m.data);}}
@@ -701,6 +844,7 @@ public:
             else if(U8(g->type)==things::burst_type){if(auto v=things::burst(m.data)){if(!self_)(void)motor.share_relay(g->origin,m.data);things::receive(*v);}}
             else if(U8(g->type)==loot::picked_type){if(auto v=loot::picked(m.data)){if(!self_)(void)motor.share_relay(g->origin,m.data);loot::receive(*v);}}
             else if(U8(g->type)==chat::type){if(auto v=chat::decode(m.data)){if(!self_)(void)motor.share_relay(g->origin,m.data);if(v->kind==chat::Kind::say)std::fprintf(stderr,"[Chat] slot=%u says %zu letters\n",g->origin,v->text.size());chat::room.receive(*v,g->origin,now);}}
+            else if(U8(g->type)==lead::type){if(auto v=lead::ahead(m.data);v&&(v->kind!=2||!g->origin))receive_ahead(*v,now);}
             else if(g->type==Type::task_done){if(auto v=task_done(m.data);v&&OpenShareProgress())receive_done(*v,g->origin,now);}
         }
         if(const auto me=looks::own();lookSent_!=me||now-lookAt_>=3000)if(motor.share_send(looks::encode(h,me))){lookSent_=me;lookAt_=now;}
@@ -709,11 +853,13 @@ public:
         fight::test_step();fight::aim([](const glm::vec3& a,const glm::vec3& b){return clear_way(a,b)>=1.f;});if(!self_)for(const auto& v:fight::waiting)cops::hit_seen(motor,0,v.target);fight::send(motor,h);cops::step(motor,h,sw,self_,now);
         if(static const char* t=std::getenv("S2COOP_TESTCNR");t)for(const char* q=t;q;q=std::strchr(q,';')?std::strchr(q,';')+1:nullptr){char what[16]{};unsigned at=0;   // tests: "cops@STEP;robbers@STEP;start@STEP"
             if(std::sscanf(q,"%15[a-z]@%u",what,&at)==2&&at==steps_){const std::string w=what;LO* p=PloPoCurrent(sw);const bool ok=w=="key"||w=="jail"?(p&&cops::now_.round?(cops::put(p,(w=="key"?cops::vec(cops::now_.key):cops::vec(cops::now_.jail)+glm::vec3(210,0,0))),true):false):w=="start"?motor.cnr_start_match():w=="stop"?(motor.cnr_stop_match(),true):motor.cnr_set_team(w=="cops"?cops::rules::Team::cops:cops::rules::Team::robbers);std::fprintf(stderr,"[Cops] test %s: %d\n",what,int(ok));}}
-        step_hero(motor,sw,&h,now);step_rescue(sw,c,&h,now);step_guards(motor,*c,h,now);
+        step_cast(sw,now);step_stuck(sw,now);step_hero(motor,sw,&h,now);step_rescue(sw,c,&h,now);step_guards(motor,*c,h,now);
 #if !COOP_SLY3
         step_clues(motor,h,now);
 #endif
+        if(walk::mode()){unsigned n=0;for(U8 i=0;i<max_slots;++i)n+=i!=self_&&c->peers[i]&&heard_[i]&&now-heard_[i]<5000;walk::step(sw,self_,n,true,quiet(),now);}   // tests
         if(OpenShareProgress())step_tasks(motor,h,now);
+        if(self_)tell_way(motor,h,sw,now);else if(OpenShareProgress()){tell_door(motor,h,now);come_along(sw,now);}
         if(now-logAt_>=2000){
             logAt_=now;unsigned own=0,mir=0;for(auto& [id,e]:guards_)++(e.owner==self_?own:mir);
             std::fprintf(stderr,"[Share] status slot=%u world=%u epoch=%u own=%u mirror=%u spawner_off=%d mirrored=%u taken=%u ko_seen=%u loot=%u/%u clue_updates=%u task_updates=%u job=%d task=%d as=%x life=%u\n",

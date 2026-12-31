@@ -1,3 +1,10 @@
+--- a/Sly2-Release/actorai.cpp
++++ b/Sly2-Release/actorai.cpp
+@@ -173,0 +174 @@
++    {
+@@ -174,0 +176,2 @@
++        if (curve->as.empty()) Straight(curve, self, posGoal);   // (co-op) there was none yet: the game went down here
++    }
 --- a/Sly2-Release/breakable.cpp
 +++ b/Sly2-Release/breakable.cpp
 @@ -11,0 +12 @@

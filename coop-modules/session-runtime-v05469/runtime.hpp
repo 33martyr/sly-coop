@@ -48,6 +48,7 @@ class Runtime {
         const auto [p,e]=std::from_chars(v.data(),v.data()+v.size(),a);
         return (e==std::errc{}&&p==v.data()+v.size()&&a<=65535)?a:0;
     }
+    std::uint32_t saidWorld_{},saidSerial_{};
     void invalidate(){surfaceMask_=0;dualCanesProof_=false;publishedStyleIdentity_={};publishedStyle_.reset();if(host_&&serial_)host_->suspend();serial_=world_=0;credit_=0;seen_={};motionLog_={};ownLog_=0;servo_.reset();corrections_=0;spawnPlanner_.reset();reportedPending_=false;renderedAudit_.reset();if(guest_)guest_->reset_capture();}
     // Preferences are independent of room membership. Only a current admitted
     // graph's locally proven surface mask is proposed to peers. Pump after the
@@ -219,6 +220,7 @@ public:
     }
     void close_room(){
         invalidate();placement_.reset();renderedAudit_.reset();parked_.clear();playGate_.reset();waitingForPlay_=false;localMenu_=false;receivedTick_=UINT64_MAX;
+        saidWorld_=saidSerial_=0;
         if(host_){host_->stop();host_.reset();}
         if(guest_){guest_->close();guest_.reset();}
     }
@@ -363,6 +365,12 @@ public:
             if(guest_&&world_)guest_->neutralize(world_);parked_.clear();playGate_.reset();waitingForPlay_=false;invalidate();return;
         }
         const auto wi=static_cast<std::uint32_t>(g_transition.iwrecCur)+1u;
+        // The room is in a map as soon as that map runs. A conversation, a hacking game or a briefing has no thief to stand
+        // there, but the friends are in it all the same: without this they were sent back to the map the host had left.
+        if(wi>2&&(saidWorld_!=wi||saidSerial_!=sw->serial||guest_)){
+            if(guest_)guest_->local_world(wi,sw->serial);
+            else if(host_->begin(wi,sw->serial)){if(serial_!=sw->serial||world_!=wi)host_->suspend();saidWorld_=wi;saidSerial_=sw->serial;}
+        }
         auto* po=local_player(sw,sw->serial);if(!po||!wi){if(guest_&&world_)guest_->neutralize(world_);parked_.clear();playGate_.reset();waitingForPlay_=false;invalidate();return;}
         // The skip-hint scene classifier can still identify a dialogue/actor scene after the game releases its pad.
         // Only the engine's actual pause/control state proves normal play; do not unlock, skip or simulate during a real pause.

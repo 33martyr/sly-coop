@@ -34,19 +34,6 @@ class Room {
     open_sly_presence::Session people{&motor};
     slycoop::share::Runtime share;
     std::uint64_t said_{};
-    std::uint32_t epoch_{},serial_{};std::uint64_t out_{},next_{};
-    // The host went to another map: the guests go along. A guest who leaves by themself is left alone.
-    void follow(SW* sw){
-        const auto now=slycoop::bus05469::steady_ms();const auto* c=motor.context();
-        if(!c||!c->self||!c->self.slot||!sw||!c->world){out_=0;return;}
-        if(motor.native_ready(c->world,sw->serial)){epoch_=c->self.world_epoch;serial_=sw->serial;out_=0;return;}
-        if(!motor.guest_outside()||!epoch_||c->self.world_epoch==epoch_||g_transition.fPending||g_transition.wipes==WIPES_Out||g_taskmgr.fBusy||
-           !OpenShareProgress()||(sw->filter+1==int(c->world)&&sw->serial!=serial_)){out_=0;return;}
-        if(!out_){out_=now;return;}
-        if(now-out_<1500||now<next_)return;
-        next_=now+8000;std::fprintf(stderr,"[Room] slot=%u follows the host to world=%u\n",unsigned(c->self.slot),c->world);
-        RequestWorldWarp(sw,int(c->world)-1);
-    }
     void say(SW* sw){
         const auto now=slycoop::bus05469::steady_ms();const auto* c=motor.context();if(!c||now-said_<1000)return;
         said_=now;std::array<slycoop::bridge::Marker,slycoop::state::max_players> m{};const auto n=motor.peers(sw,m);
@@ -73,7 +60,7 @@ public:
     void before_world(SW* old){share.before_world();people.puppetRetireWorld(old);}   // before the engine destroys the old world
     void paused(){slycoop::esc05469::pump(slycoop::esc05469::PumpPoint::debug_return);}
     void after_step(SW* sw){
-        people.step(sw);motor.step(sw,g_clock.dt);share.step(motor,sw);people.puppetPrune(sw);follow(sw);say(sw);
+        people.step(sw);motor.step(sw,g_clock.dt);share.step(motor,sw);people.puppetPrune(sw);say(sw);
         slycoop::esc05469::pump(slycoop::esc05469::PumpPoint::after_step);
     }
     void bodies(SW* sw,const SCENE& scene,const std::vector<ALO*>& alos){people.captureAvatars(sw,scene,alos);}

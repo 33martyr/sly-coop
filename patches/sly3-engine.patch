@@ -704,6 +704,14 @@ index 6b470a5..0b34474 100644
 +                              glm::vec4(u, u, s_gm.key == DUAL ? 40.0f : u, 0.0f), glm::vec4(1.0f), glm::vec4(128.0f, 128.0f, 128.0f, 0.0f), g_zScreenBase);
 +            continue;
 +        }
+diff --git a/Sly3-Release/skipcut.cpp b/Sly3-Release/skipcut.cpp
+index f322193..2876a89 100644
+--- a/Sly3-Release/skipcut.cpp
++++ b/Sly3-Release/skipcut.cpp
+@@ -365,0 +366,3 @@ void UpdateSkipCut(float dtReal, uint16_t grfHeld, uint16_t grfPressed)
++    // (tests, as in Sly 2: SLY2N_SKIPALL=s: every skippable scene skipped s seconds of real time after it began)
++    static const float s_tSkipAll = std::getenv("SLY2N_SKIPALL") ? float(std::atof(std::getenv("SLY2N_SKIPALL"))) : -1.0f;
++    if (s_tSkipAll >= 0.0f && fSkippable && s_skip.tScene >= s_tSkipAll) fStart = true;
 diff --git a/Sly3-Release/sly.cpp b/Sly3-Release/sly.cpp
 index f0f0665..7aed456 100644
 --- a/Sly3-Release/sly.cpp

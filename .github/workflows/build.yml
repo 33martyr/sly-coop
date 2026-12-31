@@ -80,7 +80,7 @@ jobs:
           if ($LASTEXITCODE) { throw 'Connection tests compile failed' }
           & .\gate-tests.exe
           if ($LASTEXITCODE) { throw 'Connection tests failed' }
-          foreach ($t in 'smooth','squeeze','media','build') {
+          foreach ($t in 'smooth','squeeze','media','build','lead') {
             & $cc -std=c++20 -O2 -Wall -Wextra -static -I.. -I..\coop-modules "..\coop-shared\test_$t.cpp" -o "$t-tests.exe"
             if ($LASTEXITCODE) { throw "$t tests compile failed" }
             & ".\$t-tests.exe"
