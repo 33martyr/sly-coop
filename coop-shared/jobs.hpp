@@ -31,6 +31,7 @@ inline bool ending(SW*){for(const auto& j:g_tasks3.ajob)if(j&&j->nEnd!=0)return 
 inline bool failed(SW*){for(const auto& j:g_tasks3.ajob)if(j&&j->nEnd==7)return true;return false;}   // "press X to try again"
 // An open step of the running mission that is played in another map: -1 when it has none there.
 inline I32 step_in(SW*,int world){const auto* j=g_tasks3.pjobCur;if(j)for(const auto& p:g_tasks3.atask)if(p&&p->pjob==j&&p->nState==1&&p->iworld==world)return p->oid;return -1;}
+inline bool any_open(SW*){const auto* j=g_tasks3.pjobCur;if(j)for(const auto& p:g_tasks3.atask)if(p&&p->pjob==j&&p->nState==1)return true;return false;}
 inline int world_of(const std::uint8_t* chk){return IworldOfChk(chk);}
 inline I32 last(SW*){const auto* j=g_tasks3.pjobCur;return j&&j->ptaskLast?j->ptaskLast->oid:-1;}
 // The running mission closes as won: its last step is set done with everything before it.
@@ -63,6 +64,7 @@ inline bool failed(SW*){return false;}
 inline bool ending(SW* sw){for(LO* lo:sw->mpcidaplo[0x84])if(auto* j=dynamic_cast<JOB*>(lo);j&&j->nSeq)return true;return false;}
 inline int map_of(const TASK* p){if(p->iwrec>=0)return p->iwrec;const auto i=g_mpoidiwrecTask.find(p->oid);return i==g_mpoidiwrecTask.end()?-1:i->second;}
 inline I32 step_in(SW* sw,int world){const auto* j=sw?sw->tasks.pjobCur:nullptr;if(j)for(LO* lo:sw->mpcidaplo[0x85])if(auto* p=dynamic_cast<TASK*>(lo);p&&p->pjob==j&&p->nState==1&&p->fMission&&map_of(p)==world)return p->oid;return -1;}
+inline bool any_open(SW* sw){const auto* j=sw?sw->tasks.pjobCur:nullptr;if(j)for(LO* lo:sw->mpcidaplo[0x85])if(auto* p=dynamic_cast<TASK*>(lo);p&&p->pjob==j&&p->nState==1)return true;return false;}
 inline I32 last(SW* sw){const auto* j=sw?sw->tasks.pjobCur:nullptr;return j&&j->ptaskLast?j->ptaskLast->oid:-1;}
 inline int world_of(const std::uint8_t* chk){
     // The game holds two records for the same map when their words 2 and 14 give the same together.

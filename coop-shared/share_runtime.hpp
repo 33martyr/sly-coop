@@ -278,9 +278,10 @@ class Runtime {
     // A scene of the mission is written for its own thief. With another one in their place it waits for ever and the
     // controls stay locked, so for that long a guest is who the host is; their own character comes back afterwards.
     U64 castAt_{};bool cast_{};
-    U64 outOfHouse_{};
+    U64 outOfHouse_{},seenAt_{};
     void lend(SW* sw,U64 now,bool soon=false){   // soon: the mission is about to begin here
-        LO* cur=PloPoCurrent(sw);const U8 code=heroes_[0];   // as heard in this map: who they were in the last one says nothing
+        LO* cur=PloPoCurrent(sw);U8 code=heroes_[0];   // as heard in this map: who they were in the last one says nothing
+        if(!code&&soon&&seenAt_&&now-seenAt_>2500)code=COOPCID(0x35);   // the host sits in a turret or a machine: no thief to go by
         // Still choosing in the safe house (Sly 2's 0x46) is no thief at all: the mission takes them along as the host's.
         const bool choosing=cur&&cur->Cid()==COOPCID(0x46);
         if(!self_||!cur||!code||(!soon&&jobs::job(sw)<=0)||(!choosing&&(cur->Cid()<COOPCID(0x35)||cur->Cid()>COOPCID(0x37))))return;
@@ -359,9 +360,9 @@ class Runtime {
             if((!sentTasks_||!(*sentTasks_==t)||now-tasksAt_>=1000)&&now-tasksAt_>=100&&motor.share_send(encode(h,t))){sentTasks_=t;tasksAt_=now;}
             return;
         }
-        if(t.job>0)runLast_=jobs::last(sw_);   // finishing this one wins the mission
+        if(t.job>0){runLast_=jobs::last(sw_);runJob_=t.job;}   // finishing this one wins the mission
         // Steps this player finished, seen as they happen, go to the host. What the host asked for does not come back.
-        own_steps(t.rows,[&](I32 oid){(void)motor.share_send(encode_done(h,{oid,2}));own_done_[oid]={host_?host_->attempt:U16(0),0,now,now,!host_,int(sw_->filter),oid==runLast_};if(oid==runLast_)own_done_[oid].any=true;});
+        own_steps(t.rows,[&](I32 oid){(void)motor.share_send(encode_done(h,{oid,2}));own_done_[oid]={0,now,now,runJob_,oid==runLast_};});
         // A step begun here first is begun by everybody.
         if(t.task!=begun_){begun_=t.task;
             if(t.task>0&&t.job>0&&host_&&t.task!=host_->task&&t.task!=begunFor_&&std::any_of(host_->rows.begin(),host_->rows.end(),[&](const auto& r){return r.oid==t.task&&r.state==1;})){
@@ -376,18 +377,28 @@ class Runtime {
         if(g_fCoopNoJobs!=free&&(!free||now-freeAt_3>3000)){g_fCoopNoJobs=free;std::fprintf(stderr,"[Share] slot=%u: missions %s, as at the host's\n",self_,free?"off":"on");if(!free){compared_=true;matchedAt_=now;keep_own(now);match_host(0);return;}}
 #endif
         std::unordered_map<I32,int> mine;for(const auto& r:t.rows)mine[r.oid]=r.state;
-        // The host may have missed it, in a loading screen: say it again while they stand at that step in the same attempt.
-        for(auto& [oid,d]:own_done_)if(d.times<12&&now-d.at>2500&&now-d.born<60000)for(const auto& r:host_->rows)if(r.oid==oid&&(r.state==1||(d.last&&r.state==0))&&(d.any||host_->attempt==d.attempt||d.map!=int(sw_->filter))){d.at=now;++d.times;(void)motor.share_send(encode_done(h,{oid,2}));}
+        // The host may have missed it in a loading screen, or have failed since and gone back: what a friend has done stays
+        // done for the room, as long as it still is here.
+        for(auto i=own_done_.begin();i!=own_done_.end();){
+            auto& [oid,d]=*i;const auto m=mine.find(oid);const auto r=std::find_if(host_->rows.begin(),host_->rows.end(),[&](const auto& x){return x.oid==i->first;});
+            if((t.job>0&&t.job!=d.job)||(t.job<0&&now-d.born>90000)||(m!=mine.end()&&m->second>=0&&m->second<2)){i=own_done_.erase(i);continue;}
+            if(r!=host_->rows.end()){
+                if(r->state>=2)d.times=0;
+                else if((r->state==1||(d.last&&r->state==0))&&d.times<12&&now-d.at>2500){d.at=now;++d.times;(void)motor.share_send(encode_done(h,{oid,2}));}
+            }
+            ++i;
+        }
         if(!compared_){
             // A player who joins from another point of the story starts from the host's, in one reload. Playing the
             // missing steps one after the other would run every briefing and job ending on the way.
             compared_=true;unsigned differ=0;
-            for(const auto& r:host_->rows)if(auto m=mine.find(r.oid);m!=mine.end()&&!(m->second>=2&&ahead_of(r.oid,now)))differ+=(m->second>=2)!=(r.state>=2);
+            for(const auto& r:host_->rows)if(auto m=mine.find(r.oid);m!=mine.end()&&!(m->second>=2&&ahead_of(r.oid)))differ+=(m->second>=2)!=(r.state>=2);
             if(differ>1&&(!matchedAt_||now-matchedAt_>30000)){matchedAt_=now;keep_own(now);match_host(differ);return;}
         }
         // The host's mission is over, but its end happened in a map this player was not in: here it would never close.
         const I32 end=t.job>0&&host_->job!=t.job?jobs::last(sw_):-1;
-        if(end<=0||std::none_of(host_->rows.begin(),host_->rows.end(),[&](const auto& r){return r.oid==end&&r.state>=2;}))leftAt_=0;
+        const bool over=end>0&&std::any_of(host_->rows.begin(),host_->rows.end(),[&](const auto& r){return r.oid==end&&r.state>=2;});
+        if(!over&&(end<=0||host_->job>0||busy_with(t.task)||jobs::any_open(sw_)))leftAt_=0;   // (or nobody has it any more and nothing is left to do in it here)
         else if(!leftAt_)leftAt_=now;
         else if(now-leftAt_>6000&&(!matchedAt_||now-matchedAt_>20000)){leftAt_=0;matchedAt_=now;keep_own(now);std::fprintf(stderr,"[Share] slot=%u: mission %d is over at the host's\n",self_,t.job);match_host(1);return;}
         for(const auto& r:host_->rows){
@@ -411,13 +422,13 @@ class Runtime {
         const int here=int(world_)-1;if(door_&&int(door_->world)==here&&door_->step<=0&&now_-doorAt_<600000)enter(sw_,here,doorAt_);else RequestWorldWarp(sw_,here);
     }
     // A step a friend finished. It waits while the host sits in a loading screen or has not come to that step yet.
-    U64 freeAt_3{};bool self_was_guest_{};I32 runLast_{-1};
-    struct Own{U16 attempt;int times;U64 at,born;bool any;int map;bool last;};std::unordered_map<I32,Own> own_done_;   // any: finished while the host was in another map
-    bool ahead_of(I32 oid,U64 now)const{const auto i=own_done_.find(oid);return i!=own_done_.end()&&now-i->second.born<60000;}
+    U64 freeAt_3{};bool self_was_guest_{};I32 runLast_{-1},runJob_{-1};
+    struct Own{int times;U64 at,born;I32 job;bool last;};std::unordered_map<I32,Own> own_done_;   // the running mission's steps this player finished
+    bool ahead_of(I32 oid)const{return own_done_.contains(oid);}
     template<class Rows,class F> void own_steps(const Rows& rows,F tell){
         for(const auto& r:rows){
             auto old=taskPrev_.find(r.oid);
-            if(old!=taskPrev_.end()&&old->second==1&&r.state>=2){
+            if(old!=taskPrev_.end()&&(old->second==1||old->second==0)&&r.state>=2){   // some open and close in one moment
                 auto a=asked_.find(r.oid);if(a==asked_.end()||a->second<r.state){++cTask_;std::fprintf(stderr,"[Share] slot=%u finished task %d\n",self_,r.oid);tell(r.oid);}
             }
             taskPrev_[r.oid]=r.state;
@@ -425,10 +436,10 @@ class Runtime {
     }
     // The host is in another map, but the mission goes on here: what is finished meanwhile is told when they are back together.
     void alone_steps(SW* sw,U64 now){
-        if(!quiet()||!OpenShareProgress())return;if(jobs::job(sw)>0)runLast_=jobs::last(sw);
+        if(!quiet()||!OpenShareProgress())return;if(jobs::job(sw)>0){runLast_=jobs::last(sw);runJob_=jobs::job(sw);}
         if(sw->serial!=aloneSerial_){aloneSerial_=sw->serial;taskPrev_.clear();}
         std::vector<Task> rows;jobs::each(sw,[&](I32 oid,int state){rows.push_back({oid,std::int8_t(state)});});
-        own_steps(rows,[&](I32 oid){own_done_[oid]={0,0,now,now,true,int(sw->filter),oid==runLast_};});
+        own_steps(rows,[&](I32 oid){own_done_[oid]={0,now,now,runJob_,oid==runLast_};});
     }
     // The host leaves for another map: the guests hear by which door, and come in by the same one. The map's usual place
     // can lie right in a way out of a mission's map.
@@ -804,12 +815,12 @@ public:
         if(sw_&&(!motor.has_room()||!c||!c->self||sw!=sw_||sw->serial!=serial_||c->self.session!=session_||c->self.slot!=self_||
             c->self.generation!=gen_||c->self.world_epoch!=epoch_||c->world!=world_))unbind(sw!=sw_||!sw||sw->serial!=serial_);
         if(!motor.has_room()){hostJob_=-1;chat::room.reset();}
-        if(!motor.has_room())own_done_.clear();   // (each entry counts for a minute)
+        if(!motor.has_room())own_done_.clear();
         if(self_&&sw&&sw==g_psw&&jobs::won(sw))ledUntil_=now+30000;   // this player's mission is over: the host's stamp takes its time too
         if(!ready&&sw&&sw==g_psw&&motor.guest_outside()&&self_was_guest_){(void)step_fast(now);alone_steps(sw,now);}
         if(!ready){if(walk::mode()&&sw&&sw==g_psw&&motor.has_room())walk::step(sw,motor.room_host()?0:1,1,false,quiet(),now);if(sw&&sw==g_psw&&c&&c->self&&c->self.slot)step_hero(motor,sw,nullptr,now);step_rescue(sw,c,nullptr,now);follow(motor,sw,now);return;}
         outAt_=0;now_=now;
-        if(!sw_){sw_=sw;serial_=lastSerial_=sw->serial;world_=c->world;epoch_=c->self.world_epoch;session_=c->self.session;self_=c->self.slot;gen_=c->self.generation;self_was_guest_=self_!=0;ledUntil_=0;}
+        if(!sw_){seenAt_=now;sw_=sw;serial_=lastSerial_=sw->serial;world_=c->world;epoch_=c->self.world_epoch;session_=c->self.session;self_=c->self.slot;gen_=c->self.generation;self_was_guest_=self_!=0;ledUntil_=0;}
         const Header h{Type::clues,self_,world_,epoch_};
         const LO* player=PloPoCurrent(sw);const glm::vec3 me=player?PosLoWorld(player):glm::vec3(0.f);
         for(const auto& m:motor.take_share()){

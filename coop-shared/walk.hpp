@@ -22,7 +22,7 @@ bool FCardMessageShown3();
 bool FCardMessageActive();
 #endif
 namespace slycoop::walk {
-using I32=std::int32_t;using U64=std::uint64_t;
+using I32=std::int32_t;using U32=std::uint32_t;using U64=std::uint64_t;
 struct Step{I32 oid;int state;bool here,exit;int world;};
 #if COOP_SLY3
 inline std::vector<Step> steps(SW* sw){std::vector<Step> v;const auto* j=g_tasks3.pjobCur;if(j)for(const auto& p:g_tasks3.atask)if(p&&p->pjob==j)
@@ -91,6 +91,8 @@ inline void step(SW* sw,unsigned self,unsigned friends,bool shared,bool quiet,U6
         return;
     }
     if(inJob!=job){inJob=job;seen.clear();actAt=now;}
+    static U32 serial=0;if(serial!=sw->serial){serial=sw->serial;actAt=now+800;return;}   // nobody plays in the first moment of a map
+    if(now<actAt)return;
     if(now-actAt<700)return;
     static U64 sceneAt=0;if(!FCutsceneActive()||(g_grfjoyt&2))sceneAt=0;else{if(!sceneAt)sceneAt=now;if(now-sceneAt<15000)return;}   // a player does nothing during a scene
     const bool both=!std::strcmp(mode(),"both"),mine=both||(self==0)==!std::strcmp(mode(),"host");

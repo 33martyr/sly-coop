@@ -6,7 +6,7 @@ In the code, not released yet (R29). Every story mission of both games was run f
 - Whoever goes first through a mission's door, host or guest, the others come along by the same door. The room is in a map as soon as that map runs, also during a talk or a hacking game.
 - A scene that runs is never closed under a player. Its guards act in that player's own game, its thief is the one it was written for, and a friend who was still choosing in the safe house is taken along. If it still can not end, that player starts again from the host's progress.
 - Whoever wins the mission wins it for everybody, also for a host who has just failed or fallen.
-- Steps finished while the host was loading or in another map are not lost. With several ways open, each player stays on their own.
+- What a friend has finished stays finished for the room, also when the host was loading, in another map, or failed and went back to a checkpoint. With several ways open, each player stays on their own.
 
 New in R28:
 - Both games: nobody stays stuck at "Job complete!" when a friend leaves the finished mission a moment earlier.
