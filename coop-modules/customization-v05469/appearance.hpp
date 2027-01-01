@@ -18,13 +18,14 @@ using U32=std::uint32_t;
 // They are never native world, object, asset, or array indexes from the network.
 enum class Character : U16 {
     sly=1,bentley,murray,carmelita_prologue,carmelita_snow,carmelita_tango,sly_tango,
-    first_extra=0x100,last_extra=0x11e
+    first_extra=0x100,last_extra=0x11e,
+    guru=0x11f,panda_king,penelope   // Sly 3: thieves of some maps; they move as Sly does here, with a model of their own
 };
 constexpr bool known(Character c) noexcept {
     const auto n=static_cast<U16>(c);
-    return (n>=1 && n<=7) || (n>=0x100 && n<=0x11e);
+    return (n>=1 && n<=7) || (n>=0x100 && n<=0x121);
 }
-inline constexpr unsigned character_count=38;
+inline constexpr unsigned character_count=41;
 inline constexpr unsigned peer_count=8;
 inline constexpr U16 max_slot=255;
 enum class Part : U8 {shirt,pants,boots,jacket,gloves,headwear,skin,belt,name_label,count};

@@ -72,6 +72,7 @@ void NativeRoomUi::filter_pc_input(GLFWwindow* w,bool ordinary_local_play,bool s
     if(!w||!ordinary_local_play||scripted||glfwGetWindowAttrib(w,GLFW_FOCUSED)!=GLFW_TRUE){
         if(panel_.visible())panel_.show(false);
         previous_={};prev_pad_=0;was_focused_=false; // keep local release fence until the next own focused sample
+        if(!scripted){auto still=fence_.filter({buttons,{xl,yl,xr,yr}},false);buttons=still.buttons;xl=still.sticks[0];yl=still.sticks[1];xr=still.sticks[2];yr=still.sticks[3];}   // the Enter that chose a map is not the pause on the way there
         return;
     }
     const auto now=own_keys(w);

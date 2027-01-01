@@ -42,7 +42,7 @@ inline LO* local_sly(SW* sw,std::uint32_t serial){
 // Any of the three: Sly 0x35, Murray 0x36, Bentley 0x37.
 inline LO* local_player(SW* sw,std::uint32_t serial){
     if(!live_world(sw,serial))return nullptr;
-    auto* p=PloPoCurrent(sw);return p&&p->Cid()>=S3CID(0x35)&&p->Cid()<=S3CID(0x37)&&p->fInWorld&&!p->fRemoved?p:nullptr;
+    auto* p=PloPoCurrent(sw);return p&&p->Cid()>=S3CID(0x35)&&p->Cid()<=sly3::CID_PENELOPE&&p->fInWorld&&!p->fRemoved?p:nullptr;
 }
 inline st::Controls pad_controls(const PADCTL& p){
     st::Controls c{};

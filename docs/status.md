@@ -1,8 +1,13 @@
-# What works and what is missing (R31)
+# What works and what is missing (R32)
 
 Everything in the [README](../README.md) works with two or three games on one PC, checked by automatic tests for both games.
 
-New in R31, tried with two and three games on one PC, not yet between two PCs:
+New in R32, tried with two and three games on one PC, not yet between two PCs:
+- Both games: F4 has a page with every character that can be played on the map. In Sly 3 friends also see the Guru, the Panda King and Penelope.
+- Both games: F4 has a page to travel to another map in free roam. The host's choice takes the room along, a friend's goes to the chat as a wish.
+- Both games: in free roam a player always comes out of the safe house.
+
+From R31, tried with two and three games on one PC, not yet between two PCs:
 - Both games: a player card (hold Tab), guards placed with the builder (not kept in a layout, twelve at most), places for Cops and Robbers marked with the builder, and Murray lifting and throwing Bentley.
 
 From R30:

@@ -521,13 +521,36 @@ index d85fa09..8397fd9 100644
 +}
 +
 diff --git a/Sly3-Release/po.cpp b/Sly3-Release/po.cpp
-index d536622..14f03c6 100644
+index d536622..75aee28 100644
 --- a/Sly3-Release/po.cpp
 +++ b/Sly3-Release/po.cpp
 @@ -8,0 +9 @@
 +#include "coop/esc-native-v05469/esc_native_hooks.hpp"
 @@ -456,0 +458 @@ void UpdateAllPadctls()
 +    slycoop::esc05469::after_local_pad(g_psw);
+@@ -921,0 +924,22 @@ void SetSoHealth3(LO* plo, int n)
++
++// (co-op) free roam: out of the safe house as by its own button, whatever the story allows yet (share_runtime.hpp).
++// The thief asked for, else the first who has a way out; true once that way's script runs.
++bool OpenLeaveHouse(SW* psw, int oidWho)
++{
++    LO* plo = psw ? PloPoCurrent(psw) : nullptr;
++    auto it = plo ? s_mpsh.find(plo) : s_mpsh.end();
++    if (it == s_mpsh.end() || it->second.nState != 1) return false;
++    for (const bool fAny : {false, true})
++        for (const OPT& o : plo->aopt)
++        {
++            if (o.eopid != S3EOPID(1338) || o.aval.size() < 3) continue;
++            const OID oidTarget = o.aval[2].n;
++            if (oidTarget == -1 || oidTarget == 0x378 || oidTarget == 0x429 || (!fAny && o.aval[0].n != oidWho)) continue;
++            LO* pscpt = g_splicegame.pfnFindObject ? dynamic_cast<LO*>(g_splicegame.pfnFindObject(4, static_cast<SYMID>(oidTarget), plo, nullptr)) : nullptr;
++            if (!pscpt) continue;
++            std::fprintf(stderr, "[House] leaves as %d by %d\n", o.aval[0].n, oidTarget);
++            if (FScripts3Active()) StartScptOfLo3(pscpt, nullptr); else StartScpt(pscpt, nullptr);
++            return true;
++        }
++    return false;
++}
 diff --git a/Sly3-Release/projectile.cpp b/Sly3-Release/projectile.cpp
 index 35b9256..6704f7e 100644
 --- a/Sly3-Release/projectile.cpp

@@ -95,7 +95,7 @@ inline std::optional<Task> task_done(std::span<const U8> b){
 }
 
 inline Bytes encode_hero(Header h,U8 cid){h.type=Type::hero;auto o=detail::head(h);o.u(cid);return o.b;}
-inline std::optional<U8> hero(std::span<const U8> b){detail::In i{body(b)};const U8 c=i.u<U8>();return i.ok&&i.b.empty()&&((c>=0x34&&c<=0x37)||(c>=0x61&&c<=0x83))?std::optional(c):std::nullopt;}
+inline std::optional<U8> hero(std::span<const U8> b){detail::In i{body(b)};const U8 c=i.u<U8>();return i.ok&&i.b.empty()&&((c>=0x34&&c<=0x39)||(c>=0x61&&c<=0x83))?std::optional(c):std::nullopt;}
 
 enum class Stand:U8{up=0,down=1,out=2};   // out: nobody came in time
 inline constexpr U8 no_target=255;

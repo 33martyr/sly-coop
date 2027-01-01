@@ -17,7 +17,7 @@ enum class Motion : std::uint8_t { idle = 1, walk = 2, run = 3, rise = 4, fall =
 struct Action { Hero hero; Motion motion; };
 inline std::optional<Hero> hero_from_class(int cid) {
     switch (cid) {
-    case S3CID(0x35): return Hero::sly;
+    case S3CID(0x35): case sly3::CID_GURU: case sly3::CID_PANDA_KING: case sly3::CID_PENELOPE: return Hero::sly;
     case S3CID(0x36): return Hero::murray;
     case S3CID(0x37): return Hero::bentley;
     default: return {};

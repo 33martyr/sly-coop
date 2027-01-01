@@ -17,6 +17,7 @@
 #include "aura.hpp"
 #include "chat.hpp"
 #include "toss_wire.hpp"
+#include "places.hpp"
 #include "cops.hpp"
 #include "save.hpp"
 #include "dual.hpp"
@@ -56,6 +57,7 @@ extern bool g_fCoopGuests;   // pcloader.cpp
 #include <map>
 #include <unordered_map>
 
+bool OpenLeaveHouse(SW* sw,int who);   // po.cpp
 extern bool g_fSpawnersPaused;   // spawner.cpp
 namespace slycoop::share {
 namespace mo=slycoop::motor05469;
@@ -265,9 +267,10 @@ class Runtime {
     }
 #endif
     // The character change of the safe house, as the port's own menu does it: the new one takes the old one's place.
+    static constexpr int top_thief=COOP_SLY3?0x39:0x37;   // Sly 3 has the Guru, the Panda King and Penelope after Bentley
     static bool become(SW* sw,I32 oid){
         LO* cur=PloPoCurrent(sw);LO* next=PloFindSwObjectByOid(sw,oid);
-        if(!cur||!next||next==cur||next->Cid()<COOPCID(0x35)||next->Cid()>COOPCID(0x37)||!FIsLoDerivedFrom(cur,COOPCID(0x34)))return false;
+        if(!cur||!next||next==cur||next->Cid()<COOPCID(0x35)||next->Cid()>top_thief||!FIsLoDerivedFrom(cur,COOPCID(0x34)))return false;
         if(next->fRemoved)AddLo(sw,next);
         TeleportActor(next,cur);RemoveLo(sw,cur);EnablePo(sw,next,1);
         if(void* f=PvNativeVt(next,88))reinterpret_cast<void(*)(LO*,int)>(f)(next,0);
@@ -324,7 +327,7 @@ class Runtime {
         if(!castAt_)castAt_=now;if(!cast_&&heroes_[0]){cast_=true;lend(sw,now);}
     }
     void step_hero(mo::Runtime& motor,SW* sw,const Header* h,U64 now){
-        ++steps_;LO* cur=PloPoCurrent(sw);const int cid=cur?cur->Cid():0;const bool hero=cid>=COOPCID(0x35)&&cid<=COOPCID(0x37);
+        ++steps_;LO* cur=PloPoCurrent(sw);const int cid=cur?cur->Cid():0;const bool hero=cid>=COOPCID(0x35)&&cid<=top_thief;
         if(static const char* t=std::getenv("S2COOP_TESTEMOTE");t)for(const char* q=t;*q;){unsigned k=0,at=0;if(std::sscanf(q,"%u@%u",&k,&at)==2&&at==steps_)emote::play(int(k));while(*q&&*q!=';')++q;if(*q)++q;}   // tests
         if(emote::now){auto* who=dynamic_cast<ALO*>(cur);const glm::vec3 go=who?VelAloPos(who):glm::vec3(0);const int was=emote::now;emote::step(g_clock.dt,held_<0&&(!hero||!who||std::hypot(go.x,go.y)>40.f||std::fabs(go.z)>140.f));if(was&&!emote::now)std::fprintf(stderr,"[Emote] %s over\n",emote::names[was]);}
         if(static const char* test=std::getenv("S2COOP_BECOME");test&&hero)   // tests: "OID@STEP;..."
@@ -526,7 +529,7 @@ class Runtime {
         else enter(sw,int(c->world)-1,now);
     }
     static I32 mission(SW* sw){return jobs::job(sw);}
-    static ACTOR* actor(SW* sw){LO* p=PloPoCurrent(sw);return p&&p->Cid()>=COOPCID(0x35)&&p->Cid()<=COOPCID(0x37)?PactorFromLo(p):nullptr;}
+    static ACTOR* actor(SW* sw){LO* p=PloPoCurrent(sw);return p&&p->Cid()>=COOPCID(0x35)&&p->Cid()<=top_thief?PactorFromLo(p):nullptr;}
     std::array<Friend,max_slots> friends(const slycoop::bus05469::SessionContext* c,U64 now){
         std::array<Friend,max_slots> f{};LO* p=sw_?PloPoCurrent(sw_):nullptr;if(!c||!p||!motor_)return f;const glm::vec3 me=PosLoWorld(p);
         for(U8 s=0;s<max_slots;++s)if(s!=self_&&c->peers[s]&&heard_[s]&&now-heard_[s]<5000){
@@ -685,7 +688,7 @@ public:
             float x=(q.x/std::max(std::fabs(q.w),1.f)-g_display.uiOffset.x)/g_display.uiScale.x,y=(q.y/std::max(std::fabs(q.w),1.f)-g_display.uiOffset.y)/g_display.uiScale.y;
             const bool front=q.w>0;if(!front){x=x<0?1.f:-1.f;y=-.2f;}   // behind: at the edge to turn to
             x=std::clamp(320.f*(1.f+x),60.f,580.f);y=std::clamp(224.f*(1.f-y),70.f,360.f);
-            const int left=(l.left+999)/1000;const char* who=hero_of(s)==COOPCID(0x36)?"MURRAY":hero_of(s)==COOPCID(0x37)?"BENTLEY":hero_of(s)>=0x65?"A GUARD":hero_of(s)>=0x61?"CARMELITA":"SLY";
+            const int left=(l.left+999)/1000;const char* who=this->who(s);
             panel(x-42.f,y-40.f,x+42.f,y-4.f,{30,4,4,112});panel(x-42.f,y-40.f,x+42.f,y-37.5f,red);
             const glm::vec2 tip[]={{x-7.f,y-4.f},{x+7.f,y-4.f},{x,y+4.f}};g_hud.FillScreenTris(tip,3,red,under);
             std::snprintf(t,sizeof t,"REVIVE  %d",left);text(t,x,y-34.f,13.f,red);
@@ -809,7 +812,7 @@ public:
         if((card::mine!=cardSent_&&now-cardAt_>=500)||now-cardAt_>=4000)if(motor.share_send(card::encode(h,card::mine))){cardSent_=card::mine;cardAt_=now;}
         if(static const bool t=std::getenv("S2COOP_TESTCARD")!=nullptr;t){card::show=true;if(steps_%120==0)for(unsigned s=0;s<max_slots;++s)if(chat::room.here[s])std::fprintf(stderr,"[Card] self=%u slot=%u %s: guards=%u friends=%u falls=%u\n",self_,s,who(s),card::all[s].guards,card::beaten(s,chat::room.here),card::all[s].falls);}   // tests
     }
-    const char* who(unsigned s)const{const int h=hero_of(s);return h==COOPCID(0x36)?"Murray":h==COOPCID(0x37)?"Bentley":h>=0x65?"A guard":h>=0x61?"Carmelita":"Sly";}
+    const char* who(unsigned s)const{const int h=hero_of(s);if(COOP_SLY3&&h>=0x37&&h<=0x39)return h==0x37?"The Guru":h==0x38?"The Panda King":"Penelope";return h==COOPCID(0x36)?"Murray":h==COOPCID(0x37)?"Bentley":h>=0x65?"A guard":h>=0x61?"Carmelita":"Sly";}
     void draw_card(int width,int height){
         const auto& r=chat::room;int n=0;for(bool b:r.here)n+=b;const float y0=128.f,y1=y0+50.f+18.f*float(n);
         g_hud.Begin();panel(110.f,y0,530.f,y1,{10,14,30,112});panel(110.f,y0,530.f,y0+2.f,col(255,200,60));
@@ -837,6 +840,49 @@ public:
         r.out.clear();
     }
     static looks::Who who_is(const LO* p){const int c=p?p->Cid():0;return c==COOPCID(0x35)?looks::Who::sly:c==COOPCID(0x36)?looks::Who::murray:c==COOPCID(0x37)?looks::Who::bentley:looks::Who::none;}
+    // ---- F4: who to play as, where to go ----
+    U64 peopleAt_{},houseAt_{};int wantOid_{},wantGuest_{};unsigned leaves_{},landed_{};U32 houseSerial_{},landSerial_{},toldSerial_{};U64 landUntil_{};unsigned steps_places_{};
+    static bool roams(){return save::kind()!="missions";}
+    void step_places(mo::Runtime& motor,SW* sw,bool in,U64 now){
+        namespace pl=places;const LO* cur=PloPoCurrent(sw);const int cid=cur?int(cur->Cid()):0,job=jobs::job(sw),at=g_transition.iwrecCur;
+        const bool calm=cur&&!g_transition.fPending&&!FCutsceneActive()&&!rescue_.lying(),thief=cid>=COOPCID(0x35)&&cid<=top_thief,police=cops::now_.round&&fight::chase;
+        if(static const char* t=std::getenv("S2COOP_TESTPLACE");t){static unsigned n=0;++n;   // tests: "who:NAME@STEP;go:WORLD@STEP"
+            for(const char* q=t;q;q=std::strchr(q,';')?std::strchr(q,';')+1:nullptr){char what[40]{};unsigned s=0;if(std::sscanf(q,"who:%39[^@]@%u",what,&s)==2&&s==n){pl::pick=-2;for(std::size_t i=0;i<pl::people.size();++i)if(pl::people[i].name.rfind(what,0)==0)pl::pick=int(i);std::fprintf(stderr,"[Place] test picks %s: %d\n",what,pl::pick);}
+                else if(int w=0;std::sscanf(q,"go:%d@%u",&w,&s)==2&&s==n)for(std::size_t i=0;i<pl::lands.size();++i)if(pl::lands[i].world==w)pl::go=int(i);}}
+        if(now>=peopleAt_||pl::pick>=0){peopleAt_=now+400;
+            std::vector<pl::Who> v;const auto one=[&](const char* name,int c){for(LO* p:sw->mpcidaplo[c])if(auto* a=dynamic_cast<ALO*>(p);a&&a->pglobset&&!a->pglobset->aglob.empty()){v.push_back({name,p->oid,0,calm,p==cur&&looks::wanted==0});return;}v.push_back({std::string(name)+" (not in this map)",0,0,false,false});};
+            one("Sly",COOPCID(0x35));one("Bentley",COOPCID(0x37));one("Murray",COOPCID(0x36));
+#if COOP_SLY3
+            one("The Guru",0x37);one("The Panda King",0x38);one("Penelope",0x39);
+#endif
+            if(looks::guests)for(const auto& g:looks::guest_list)if(g.name.rfind("Carmelita",0)==0)v.push_back({g.name,0,g.wanted,calm&&v[0].oid>0,looks::wanted==g.wanted});
+            pl::people.swap(v);if(toldSerial_!=sw->serial&&calm){toldSerial_=sw->serial;std::string w;for(const auto& p:pl::people)if(p.oid>0)w+=" "+p.name+" "+std::to_string(p.oid)+",";std::fprintf(stderr,"[Place] map %d has%s\n",at,w.c_str());}pl::people_note=police?"Not during a round of Cops and Robbers":job>0&&!(in&&self_)?"Not during a mission: it was made for the one you are":"Friends see who you are";
+            if(police||(job>0&&!(in&&self_)))for(auto& p:pl::people)p.can=false;
+            if(pl::lands.empty()){if(COOP_SLY3)pl::lands.assign(std::begin(pl::sly3),std::end(pl::sly3));else pl::lands.assign(std::begin(pl::sly2),std::end(pl::sly2));}
+            pl::here=at;pl::host=!in||!self_;pl::lands_note=!roams()?"Only in free roam: a mission game goes where its story goes":police?"Not during a round of Cops and Robbers":pl::host?"Everybody in the room comes along":"The host travels for the room: your wish goes to the chat";
+        }
+        if(pl::pick>=0&&std::size_t(pl::pick)<pl::people.size()){const auto p=pl::people[std::size_t(pl::pick)];pl::pick=-1;if(p.can){wantOid_=p.guest?pl::people[0].oid:p.oid;wantGuest_=p.guest;looks::wanted=p.guest;looks::save();
+                bool ok=cur->oid==wantOid_;if(!ok&&cid!=COOPCID(0x46)){ok=become(sw,wantOid_);if(ok){own_=wantOid_;keep_=false;}}std::fprintf(stderr,"[Place] plays as %s: %d\n",p.name.c_str(),int(ok));}}
+        pl::pick=-1;
+        if(pl::go>=0&&std::size_t(pl::go)<pl::lands.size()){const auto l=pl::lands[std::size_t(pl::go)];pl::go=-1;
+            if(roams()&&!police&&calm&&l.world!=at&&l.world<int(AwrecWorlds().size())){
+                if(pl::host){std::fprintf(stderr,"[Place] goes to world %d, %s\n",l.world,l.name);RequestWorldWarp(sw,l.world);}
+                else chat::room.out.push_back(std::string("I would like to go to: ")+l.name);}}
+        pl::go=-1;
+        // Without its story a map can let its visitor in high up in the sky: down to the ground at once.
+        if(sw->serial!=landSerial_){landSerial_=sw->serial;landUntil_=landed_++?now+15000:0;}
+        if(now<landUntil_&&roams()&&calm&&thief){STEP* st=PstepFromLo(const_cast<LO*>(cur));const auto from=PosLoWorld(cur);
+            if(st&&st->pxpFloor)landUntil_=0;   // (the ground itself can come a moment later than its visitor)
+            else if(steps_places_++%6==0){const float deep=30000.f,k=clear_way(from+glm::vec3(0,0,40),from-glm::vec3(0,0,deep));
+                if(k<1.f&&k*deep>500.f){const auto to=glm::vec3(from.x,from.y,from.z+40.f-k*(deep+40.f)+90.f);cops::put(const_cast<LO*>(cur),to);CutCm(&g_cm);std::fprintf(stderr,"[Place] from the sky to the ground: %.0f to %.0f\n",from.z,to.z);}}}
+        // Free roam never waits in a safe house: its door may not be open yet as the story goes.
+        if(sw->serial!=houseSerial_){houseSerial_=sw->serial;houseAt_=0;leaves_=0;}
+        if(!roams()||cid!=COOPCID(0x46)||g_transition.fPending||FMenuShown()){houseAt_=0;return;}
+        if(!houseAt_)houseAt_=now;if(now-houseAt_<(leaves_?6000u:1500u)||job>0)return;houseAt_=now;
+        if(++leaves_==1){if(OpenLeaveHouse(sw,wantOid_>0?wantOid_:7))return;}
+        // No way out of its own here: a thief of this map is put into it where the map has him.
+        for(int c:{COOPCID(0x35),COOPCID(0x37),COOPCID(0x36)})for(LO* p:sw->mpcidaplo[c])if(PstepFromLo(p)){if(p->fRemoved||!p->fInWorld)AddLo(sw,p);EnablePo(sw,p,1);CutCm(&g_cm);const auto o=PosLoWorld(p);std::fprintf(stderr,"[House] no door: %d stands at %.0f %.0f %.0f: %d\n",p->oid,o.x,o.y,o.z,int(PloPoCurrent(sw)==p));return;}
+    }
     // Carmelita, drawn over Sly by SafeHouse's own code; her model is read from her map once.
     void step_guest(SW* sw){
         static const char* test=std::getenv("S2COOP_TESTWHO");if(test){unsigned w=0,at=0;if(std::sscanf(test,"%u@%u",&w,&at)==2&&steps_==at)looks::wanted=int(w);}   // tests
@@ -878,6 +924,7 @@ public:
         build::floor_at=[](const glm::vec3& q){const auto a=q+glm::vec3(0,0,30.f);const float k=clear_way(a,a-glm::vec3(0,0,900.f));return k>=1.f?q.z-75.f:a.z-900.f*k;};
         build::ours=[](const LO* lo){if(!current)return true;const auto i=current->byLo_.find(lo);return i==current->byLo_.end()||current->guards_[i->second].owner==current->self_;};
         LO* p=PloPoCurrent(sw);build::step(in?&motor:nullptr,in?&h:nullptr,sw,p&&!g_transition.fPending?p:nullptr,l>.01f?glm::vec3(d.x/l,d.y/l,0):glm::vec3(1,0,0),mo::bus::steady_ms(),!build::self);
+        step_places(motor,sw,in,mo::bus::steady_ms());
         step_auras(motor,sw,p,in?c:nullptr);
         if(layoutAt_&&p&&!g_transition.fPending&&!--layoutAt_&&build::list.empty()&&(in?!build::self:!motor.has_room()))build::bring(mo::bus::steady_ms(),false);
         media::step(in?&motor:nullptr,in?&h:nullptr,sw,p&&!g_transition.fPending?p:nullptr,mo::bus::steady_ms(),build::self,[c,in](U8 s){return in&&s<max_slots&&c->peers[s];});

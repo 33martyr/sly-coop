@@ -84,7 +84,7 @@ inline std::optional<ca::Character> local_confirmed(SW* sw) {
     hero_dbg(sw);
     if(!sw||FPcCharPending()||!stock())return {};
     auto* local=PloPoCurrent(sw);if(!local||!FBasicLive(local)||!local->fInWorld||local->fRemoved||NPoEnabled(local)!=1)return {};
-    auto base=local->Cid()==S3CID(0x35)?ca::Character::sly:local->Cid()==S3CID(0x37)?ca::Character::bentley:local->Cid()==S3CID(0x36)?ca::Character::murray:static_cast<ca::Character>(0);
+    auto base=local->Cid()==S3CID(0x35)?ca::Character::sly:local->Cid()==S3CID(0x37)?ca::Character::bentley:local->Cid()==S3CID(0x36)?ca::Character::murray:local->Cid()==sly3::CID_GURU?ca::Character::guru:local->Cid()==sly3::CID_PANDA_KING?ca::Character::panda_king:local->Cid()==sly3::CID_PENELOPE?ca::Character::penelope:static_cast<ca::Character>(0);
     const auto model=resolve(sw,base);if(!model||model->root!=local)return {};
     // The global PC guest controller is a LOCAL selection, never invoked from a peer record.
     if(IdefPcCharPuppet()>=0) {

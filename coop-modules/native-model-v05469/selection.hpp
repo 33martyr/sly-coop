@@ -11,7 +11,7 @@
 
 namespace slycoop::select05469 {
 using Id=std::uint16_t;
-inline constexpr Id sly=1,bentley=2,murray=3,carmelita=4,carmelita_snow=5,carmelita_tango=6,sly_tango=7,first_extra=0x100,last_extra=0x11e;
+inline constexpr Id sly=1,bentley=2,murray=3,carmelita=4,carmelita_snow=5,carmelita_tango=6,sly_tango=7,first_extra=0x100,last_extra=0x11e,guru=0x11f,panda_king=0x120,penelope=0x121;
 inline constexpr int extra_native_count=35,first_boss=31;
 enum class Kind {hero,puppet,outfit,guard,boss};
 struct Choice {
@@ -23,6 +23,9 @@ inline std::optional<Choice> choice(Id id) {
     case sly:return Choice{id,Kind::hero,-1,S3CID(0x35),24};
     case bentley:return Choice{id,Kind::hero,-1,S3CID(0x37),25};
     case murray:return Choice{id,Kind::hero,-1,S3CID(0x36),26};
+    case guru:return Choice{id,Kind::hero,-1,sly3::CID_GURU,29};
+    case panda_king:return Choice{id,Kind::hero,-1,sly3::CID_PANDA_KING,30};
+    case penelope:return Choice{id,Kind::hero,-1,sly3::CID_PENELOPE,31};
     default:   // Sly 3's guards and bosses (pcguard.cpp)
         if(id>=first_extra&&id<=last_extra){
             const int index=int(id-first_extra)+4;

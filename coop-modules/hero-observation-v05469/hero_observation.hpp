@@ -17,7 +17,8 @@ struct StockHero {int native_cid;custom::Character character;std::uint8_t wire_i
 inline constexpr StockHero stock[]={
     {S3CID(0x35),custom::Character::sly,1},
     {S3CID(0x36),custom::Character::murray,2}, // logical cosmetic IDs differ!
-    {S3CID(0x37),custom::Character::bentley,3}
+    {S3CID(0x37),custom::Character::bentley,3},
+    {sly3::CID_GURU,custom::Character::sly,1},{sly3::CID_PANDA_KING,custom::Character::sly,1},{sly3::CID_PENELOPE,custom::Character::sly,1}   // told as Sly with their model
 };
 constexpr std::optional<StockHero> from_native(int cid){
     for(auto h:stock)if(h.native_cid==cid)return h;
@@ -36,7 +37,7 @@ constexpr std::uint16_t wire_action(StockHero h,unsigned m){
 }
 // Carmelita is drawn over Sly, who goes on doing the moving.
 constexpr bool may_look(custom::Character body,custom::Character model){
-    return body==model||(body==custom::Character::sly&&((model>=custom::Character::carmelita_prologue&&model<=custom::Character::carmelita_tango)||(model>=custom::Character::first_extra&&model<=custom::Character::last_extra)));
+    return body==model||(body==custom::Character::sly&&((model>=custom::Character::carmelita_prologue&&model<=custom::Character::carmelita_tango)||(model>=custom::Character::first_extra&&model<=custom::Character::penelope)));
 }
 struct RigProof {
     bus::Identity source{};
