@@ -161,6 +161,7 @@ void NativeRoomUi::draw(int width,int height,bool ordinary_desktop)const{
     if(static const char* t=std::getenv("S2COOP_TESTMENU");t){static int at=0;++at;   // tests: "Play as:2@300;Mask:3@350"
         for(const char* q=t;q&&*q;q=std::strchr(q,';')?std::strchr(q,';')+1:nullptr){char what[40]{};int n=0,when=0;if(std::sscanf(q,"%39[^:]:%d@%d",what,&n,&when)==3&&when==at)const_cast<Panel&>(panel_).test_press(what,n);}}
     if(static const char* t=std::getenv("S2COOP_TESTCUSTOM");t)const_cast<Panel&>(panel_).test_customize(unsigned(std::atoi(t)));looks::dressing=panel_.dressing();
+    if(static const char* t=std::getenv("S2COOP_TESTSHOPTOUR");t){static int n=0;const int total=clothes::counts[0]+clothes::counts[1],k=(++n-std::atoi(t))/50;if(n>=std::atoi(t)&&k<total){const int a=clothes::counts[0];const_cast<Panel&>(panel_).test_shop(k<a?0:1,k<a?k+1:k-a+1);looks::dressing=panel_.dressing();}}   // tests
     if(ordinary_desktop&&width>0&&height>0&&!panel_.visible())draw_status(panel_,width,height);
     if(ordinary_desktop&&width>0&&height>0&&!panel_.visible())draw_chat(width,height);
     if(!ordinary_desktop||!panel_.visible()||width<=0||height<=0)return;

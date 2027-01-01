@@ -27,6 +27,7 @@ int OpenAvatarClassifyLocalSurface(const std::vector<uint8_t>& rgba, int dx, int
 #include "coop-shared/smooth_stage.hpp"
 #include <string_view>
 #include "coop-shared/adorn.hpp"
+#include "coop-shared/clothes.hpp"
 #include "coop-shared/dual_canes.hpp"
 
 namespace open_sly_presence {
@@ -151,6 +152,11 @@ class Session {
                slycoop::puppet05469::source_part_under(alos[si],local))
                 OpenAvatarBindOidSlot(scene.aglobset[si].oid,localSlot,alos[si]->oid);
         }
+    }
+    void wear_self(SW* world,const ALO* local,int slot){   // the shop's hat and glasses
+        const auto w=slycoop::clothes::shown();if(w==slycoop::clothes::Worn{}||slycoop::looks::wanted)return;const glm::mat4* p=nullptr;
+        for(const auto& x:local->axf)if(x&&x->tag==slycoop::clothes::head_point)p=&x->matWorld;
+        if(p)slycoop::clothes::emit(world,dualCaneEntries_,slot,slycoop::looks::playing,w,*p);
     }
     void adorn_self(const ALO* local,const std::shared_ptr<GLOBSET>& cane,int slot){
         const auto me=slycoop::looks::own();if(!me.emblem&&!me.mask)return;const glm::mat4 *b=nullptr,*h=nullptr;
@@ -350,6 +356,7 @@ public:
                     OpenAvatarBindOidSlot(scene.aglobset[si].oid,localSlot,alos[si]->oid);
                 }
                 if(isSly)adorn_self(local,cane317Gs,localSlot);
+                wear_self(world,local,localSlot);
                 if(localDual&&isSly&&(cane316Gs||cane317Gs)){
                     glm::mat4 handR(1.0f),handL(1.0f);bool hasR=false,hasL=false;
                     for(std::size_t xi=0;xi<local->axf.size();++xi){
@@ -403,7 +410,8 @@ public:
             if(ctx&&self)for(std::size_t pi=0;pi<ctx->peers.size()&&pi<8;++pi){
                 if(pi==*self||!ctx->peers[pi])continue;const auto& f=slycoop::looks::friends[pi];CoopPaintStyle(int(pi),f.who,f.look);
                 const auto id=slycoop::puppet05469::Identity::from_bus(ctx->peers[pi].identity);
-                if(const auto* np=puppet_.roster().find(world,id)){std::vector<std::pair<OID,OID>> oids;np->collect_part_oids(oids);for(const auto& [ownOid,srcOid]:oids)CoopPaintBind(ownOid,int(pi));}
+                if(const auto* np=puppet_.roster().find(world,id)){std::vector<std::pair<OID,OID>> oids;np->collect_part_oids(oids);for(const auto& [ownOid,srcOid]:oids)CoopPaintBind(ownOid,int(pi));
+                    if(const auto& w=slycoop::clothes::friends[pi];w!=slycoop::clothes::Worn{}&&np->handle(world,id)){glm::mat4 h;if(np->joint(slycoop::clothes::head_point,h,true))slycoop::clothes::emit(world,dualCaneEntries_,int(pi),f.who,w,h);}}
             }
             paintSelf(scene,alos,world,localSlot);
             for(const auto& e:puppet_.entries())combinedEntries_.push_back(e);
@@ -435,6 +443,7 @@ public:
                     OpenAvatarBindOidSlot(scene.aglobset[si].oid,localSlot,alos[si]->oid);
                 }
                 if(isSly)adorn_self(local,cane317Gs,localSlot);
+                wear_self(world,local,localSlot);
                 if(localDual&&isSly&&(cane316Gs||cane317Gs)){
                     glm::mat4 handR(1.0f),handL(1.0f);bool hasR=false,hasL=false;
                     for(std::size_t xi=0;xi<local->axf.size();++xi){

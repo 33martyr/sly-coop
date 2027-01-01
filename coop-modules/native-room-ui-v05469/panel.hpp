@@ -23,8 +23,9 @@ namespace slycoop::roomui05469 {
 namespace lb=slycoop::lobby05469;
 namespace sb=slycoop::bus05469;
 using U8=std::uint8_t;using U16=std::uint16_t;using U32=std::uint32_t;using U64=std::uint64_t;
-enum class Page:U8 {main,roster,options,customize,cnr,songs,films,people,lands};
+enum class Page:U8 {main,roster,options,customize,cnr,songs,films,people,lands,shop};
 enum class RowId:U8 {
+    shop,shelf,ware,bare,
     code,address,port,lan,host,join,roster,options,cancel,leave,close,back,name_tags,pvp,editor,role_mode,
     customize,cnr,cust_region,cust_color,cust_strength,cust_reset,cust_dual_canes,cnr_cop,cnr_robber,cnr_spectate,cnr_start,cnr_stop,kick,ban,play_as,outfit,emblem,emblem_color,mask,mask_color,wardrobe,wardrobe_take,wardrobe_keep,media_item,media_stop,media_folder,aura,aura_color,people,lands,person,land
 };
@@ -230,6 +231,7 @@ class Panel {
         if(!apply)field(edit_)=old_text_;
         old_text_.clear();edit_=EditField::none;palette_index_=0;
     }
+    int shelf_=0;
     void return_main()noexcept{page_=Page::main;selected_=top_=0;}
     void clear_active(){
         active_code_.clear();bound_address_.clear();actual_port_=0;last_context_.reset();observed_revision_=0;cnr_={};
@@ -290,6 +292,11 @@ class Panel {
         if(page_==Page::people){
             for(std::size_t i=0;i<places::people.size()&&i<60;++i){const auto& p=places::people[i];r.push_back({RowId::person,p.name+(p.now?"  (you)":""),p.can&&!p.now,U8(i)});}
             r.push_back({RowId::back,"Back",true});return r;
+        }
+        if(page_==Page::shop){
+            namespace cl=slycoop::clothes;r.push_back({RowId::shelf,std::string("Shelf: ")+(shelf_==cl::hats?"Hats":"Glasses"),true});
+            for(int n=1;n<=cl::counts[shelf_];++n){const auto& i=cl::item(shelf_,n);r.push_back({RowId::ware,std::string(i.name)+(cl::mine.at(shelf_)==n?"  (on)":cl::has(shelf_,n)?"  (yours)":"  "+std::to_string(i.price)+" coins"),true,U8(n)});}
+            r.push_back({RowId::bare,"Take everything off",cl::mine!=cl::Worn{}});r.push_back({RowId::back,"Back",true});return r;
         }
         if(page_==Page::lands){
             const bool can=places::lands_note.rfind("Only",0)!=0&&places::lands_note.rfind("Not",0)!=0;
@@ -356,7 +363,7 @@ class Panel {
             r.push_back({RowId::host,"Host private room",!out_});
             r.push_back({RowId::join,"Join private room",!out_});
         }
-        r.push_back({RowId::customize,painted()?std::string("Customize ")+looks::names[unsigned(looks::playing)]:std::string("Customize"),painted()});if(!places::people.empty())r.push_back({RowId::people,"Choose a character",true});if(!places::lands.empty())r.push_back({RowId::lands,"Travel to another map",true});r.push_back({RowId::close,"Close room menu",true});
+        r.push_back({RowId::customize,painted()?std::string("Customize ")+looks::names[unsigned(looks::playing)]:std::string("Customize"),painted()});r.push_back({RowId::shop,"Clothing shop",painted()});if(!places::people.empty())r.push_back({RowId::people,"Choose a character",true});if(!places::lands.empty())r.push_back({RowId::lands,"Travel to another map",true});r.push_back({RowId::close,"Close room menu",true});
         if(!active_room(st)&&!pending(st)&&st!=lb::State::leaving){
         }
         return r;
@@ -380,6 +387,10 @@ class Panel {
         switch(id){
         case RowId::people:page_=Page::people;selected_=top_=0;break;
         case RowId::lands:page_=Page::lands;selected_=top_=0;break;
+        case RowId::shop:page_=Page::shop;selected_=top_=0;clothes::said.clear();break;
+        case RowId::shelf:shelf_=(shelf_+1)%clothes::shelves;clothes::said.clear();break;
+        case RowId::ware:clothes::want_shelf=shelf_;clothes::want_item=int(slot);break;
+        case RowId::bare:clothes::mine={};clothes::said="Everything is off";looks::save();break;
         case RowId::person:places::pick=int(slot);return_main();show(false);break;
         case RowId::land:places::go=int(slot);return_main();show(false);break;
         case RowId::play_as:looks::next_guest(back_?-1:1);looks::save();break;
@@ -448,7 +459,11 @@ public:
     bool visible()const noexcept{return menu_.visible();}
     bool editing()const noexcept{return edit_!=EditField::none;}
     void open_at(int kind){return_main();page_=kind==4?Page::songs:kind==5?Page::films:Page::customize;selected_=top_=0;show(true);if(kind!=6&&rows().size()>1)selected_=1;}   // walked up to a DJ table, a TV or the mirror
-    bool dressing()const noexcept{return visible()&&page_==Page::customize;}
+    bool dressing()const{   // the camera in front; in the shop the player tries on what is chosen in the list
+        const bool shop=visible()&&page_==Page::shop;clothes::look_shelf=-1;
+        if(shop&&selected_>=1&&selected_<=unsigned(clothes::counts[shelf_]))clothes::look_shelf=shelf_,clothes::look_item=int(selected_);
+        return shop||(visible()&&page_==Page::customize);}
+    void test_shop(int shelf,int n){show(true);page_=Page::shop;shelf_=shelf;selected_=unsigned(n);clamp();}   // tests
     void test_customize(unsigned row){show(true);page_=Page::customize;selected_=row;top_=row>7?row-7:0;}   // tests
     void test_press(const char* what,int times){   // tests: the same as pressing Enter on that row
         for(int n=0;n<times;++n){show(true);page_=Page::customize;const auto r=rows();bool hit=false;for(unsigned i=0;i<r.size();++i)if(r[i].label.rfind(what,0)==0&&r[i].selectable){selected_=i;select(r[i].id,r[i].slot);hit=true;break;}
@@ -483,6 +498,7 @@ public:
         clamp();
         if(in.up||in.down)ask_slot_=0;
         // Left and right turn through colours, outfits and parts.
+        if(page_==Page::shop&&(in.left!=in.right)&&r[selected_].id==RowId::shelf){select(RowId::shelf);return;}
         if(page_==Page::customize&&(in.left!=in.right)&&r[selected_].selectable)switch(r[selected_].id){case RowId::outfit:case RowId::emblem:case RowId::emblem_color:case RowId::mask:case RowId::mask_color:case RowId::aura:case RowId::aura_color:case RowId::wardrobe:case RowId::play_as:case RowId::cust_region:case RowId::cust_color:back_=in.left;select(r[selected_].id);back_=false;return;default:break;}
         if(in.choose&&r[selected_].selectable)select(r[selected_].id,r[selected_].slot);
     }
@@ -581,7 +597,7 @@ public:
             v.facts.push_back(room_appearance_protocol()?"Verified regions proposed to host; awaiting acceptance.":"Local preferences available offline.");}
         }
         if(page_==Page::people)v.title="CHARACTERS",v.facts={places::people_note};if(page_==Page::lands)v.title="TRAVEL",v.facts={places::lands_note};
-        v.narrow=page_==Page::customize;if(v.narrow)v.title="YOUR LOOK";if(page_==Page::songs)v.title="DJ TABLE";if(page_==Page::films)v.title="TV";if(page_==Page::songs)v.facts={"DJ table: everybody hears it, louder near the table."};if(page_==Page::films)v.facts={"TV: everybody sees the same film."};
+        v.narrow=page_==Page::customize||page_==Page::shop;if(v.narrow)v.title="YOUR LOOK";if(page_==Page::shop){v.title="CLOTHING SHOP";v.facts={"You have "+std::to_string(clothes::coins)+" coins",clothes::said.empty()?"Enter: buy, put on or take off":clothes::said};}if(page_==Page::songs)v.title="DJ TABLE";if(page_==Page::films)v.title="TV";if(page_==Page::songs)v.facts={"DJ table: everybody hears it, louder near the table."};if(page_==Page::films)v.facts={"TV: everybody sees the same film."};
         v.rows=rows();v.selected=selected_;v.top=top_;
         if(editing()){
             const auto chars=palette(edit_);std::string name=edit_==EditField::code?"Code":edit_==EditField::address?"Address":"Port";

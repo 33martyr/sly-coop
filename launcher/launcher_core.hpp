@@ -110,8 +110,8 @@ inline std::optional<fs::path> canonical(const fs::path& p,bool is_dir){
 enum class Game{two=2,three=3};
 struct GameInfo{const wchar_t* name;const wchar_t* title;const wchar_t* exe;const wchar_t* dev;const wchar_t* id;const wchar_t* profile;const char* boot;const wchar_t* disc;const char* sha;const wchar_t* room;};
 inline const GameInfo& info(Game g){
-    static const GameInfo two{L"Sly 2",L"Sly 2: Band of Thieves",L"Sly2-Release.exe",L"dist/sly2-r33",L"sly2",L"coop","SCES_525.29",L"SCES-52529",GAME2_SHA256,L""};
-    static const GameInfo three{L"Sly 3",L"Sly 3: Honour Among Thieves",L"Sly3-Release.exe",L"dist/sly3-r33",L"sly3",L"sly3","SCES_534.09",L"SCES-53409",GAME3_SHA256,L"S3-"};
+    static const GameInfo two{L"Sly 2",L"Sly 2: Band of Thieves",L"Sly2-Release.exe",L"dist/sly2-r34",L"sly2",L"coop","SCES_525.29",L"SCES-52529",GAME2_SHA256,L""};
+    static const GameInfo three{L"Sly 3",L"Sly 3: Honour Among Thieves",L"Sly3-Release.exe",L"dist/sly3-r34",L"sly3",L"sly3","SCES_534.09",L"SCES-53409",GAME3_SHA256,L"S3-"};
     return g==Game::three?three:two;
 }
 // The game beside the launcher ("game"), or in the project this was built from ("dist").
@@ -236,6 +236,7 @@ inline PlanResult make_plan(const Settings& s){
     p.notes.push_back(L"Disc: "+wide(disc.name));
     if(const W v=product_version(*install/L"bin"/g.exe);v!=L"0.5.469"&&v!=L"0.6.531")p.notes.push_back(L"Your SafeHouse is "+(v.empty()?W(L"another version"):v)+L". Co-op was tried with 0.5.469 and 0.6.531 and may not start with this one.");
     p.environment={{L"S2COOP_PROFILE",L"1"},{L"S2COOP_NATIVE_PUPPET",L"1"},{L"S2COOP_AVATAR",L"1"}};
+    p.environment[L"S2COOP_YOUTUBE"]=(*root/L"YouTube").native();   // where a player may put two programs of others for the TVs
     if(const W n=player_name(s.name);!n.empty())p.environment[L"S2COOP_NAME"]=n;
     if(s.game==Game::two)p.environment.insert({{L"S2COOP_NATIVE_CLIP",L"1"},{L"S2COOP_NATIVE_ROOT_TRACE",L"1"}});
     if(s.role!=Role::ui){

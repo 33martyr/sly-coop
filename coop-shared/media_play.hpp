@@ -5,6 +5,7 @@
 #include "media_wire.hpp"
 #include <memory>
 namespace slycoop::media {
+std::string told(const wchar_t* name);   // an environment value, in UTF-8
 std::string plain_path(const std::string& folder,const std::string& file);   // "" when there is no such file
 class Song {   // one song, heard here
 public:
@@ -17,6 +18,17 @@ public:
     bool ended()const;U32 at_ms()const;
     std::vector<Sound> take();           // blocks for the friends
 private:struct Work;std::shared_ptr<Work> w_;float g_=0;
+};
+// Gets one YouTube film with the two programs the player has put in `tools`; nothing happens without them.
+class Fetch {
+public:
+    enum class Is{idle,busy,done,failed};
+    ~Fetch();
+    static bool ready(const std::string& tools);
+    void start(const std::string& tools,const std::string& cache,const std::string& id);
+    void stop();
+    Is is()const;std::string title()const,path()const,why()const;
+private:struct Work;std::shared_ptr<Work> w_;
 };
 class Film {
 public:

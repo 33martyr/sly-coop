@@ -62,11 +62,13 @@ inline const GLOBSET* like(SW* sw,const GLOB*& glob,const SUBGLOB*& sub){
         for(const auto& s:g.asubglob)if(s.pshd&&s.pshd->shdk==SHDK2_Lit&&s.pshd->grfshd==2&&!s.pshd->psaa&&!s.psaa&&!s.pshd->unSelfIllum&&s.pshd->atex.size()==1&&s.pshd->atex[0].apbmp.size()==1&&s.pshd->argba[0]==0xFFFFFFFFu){glob=&g;sub=&s;return a->pglobset.get();}
     return nullptr;
 }
+inline std::shared_ptr<GLOBSET> made_from(const GLOBSET* from,const GLOB* g0,const SUBGLOB* s0,Part& p){auto gs=std::make_shared<GLOBSET>(*from);GLOB g=*g0;SUBGLOB s=*s0;g.pgl=nullptr;g.abone.clear();g.iglobTemplate=-1;g.fMatrix=false;g.dmat=glm::mat4(1.f);g.oidOwner=-1;g.pvtxLitKey=nullptr;s.pgpu=nullptr;s.ivtxFirst=0;s.cvtx=std::uint32_t(p.v.size());s.firstIndex=0;s.indexCount=std::uint32_t(p.tri.size());
+        glm::vec3 lo(1e9f),hi(-1e9f);for(const auto& v:p.v)lo=glm::min(lo,v.pos),hi=glm::max(hi,v.pos);g.avtx=std::move(p.v);g.aindex=std::move(p.tri);g.posCenter=(lo+hi)*.5f;g.sRadius=glm::length(hi-lo)*.5f;g.asubglob.assign(1,s);gs->aglob.clear();gs->aglob.push_back(std::move(g));gs->sRadius=glm::length(glm::max(glm::abs(lo),glm::abs(hi)));OpenShareUpload(*gs);return gs;}
+inline std::shared_ptr<GLOBSET> made_of(SW* sw,Part p){const GLOB* g0=nullptr;const SUBGLOB* s0=nullptr;const auto* from=like(sw,g0,s0);return from?made_from(from,g0,s0,p):nullptr;}
 inline const std::vector<Made>& pieces(SW* sw,Piece what){
     if(made_in!=sw||made_serial!=sw->serial){made_in=sw;made_serial=sw->serial;for(auto& m:made)m.clear();}auto& out=made[std::size_t(what)];if(!out.empty())return out;
     static const void* told=nullptr;const GLOB* g0=nullptr;const SUBGLOB* s0=nullptr;const auto* from=like(sw,g0,s0);if(!from){if(told!=sw){told=sw;std::fprintf(stderr,"[Build] no plain material here\n");}return out;}
-    for(auto& p:shape(what)){auto gs=std::make_shared<GLOBSET>(*from);GLOB g=*g0;SUBGLOB s=*s0;g.pgl=nullptr;g.abone.clear();g.iglobTemplate=-1;g.fMatrix=false;g.dmat=glm::mat4(1.f);g.oidOwner=-1;g.pvtxLitKey=nullptr;s.pgpu=nullptr;s.ivtxFirst=0;s.cvtx=std::uint32_t(p.v.size());s.firstIndex=0;s.indexCount=std::uint32_t(p.tri.size());
-        glm::vec3 lo(1e9f),hi(-1e9f);for(const auto& v:p.v)lo=glm::min(lo,v.pos),hi=glm::max(hi,v.pos);g.avtx=std::move(p.v);g.aindex=std::move(p.tri);g.posCenter=(lo+hi)*.5f;g.sRadius=glm::length(hi-lo)*.5f;g.asubglob.assign(1,s);gs->aglob.clear();gs->aglob.push_back(std::move(g));gs->sRadius=glm::length(glm::max(glm::abs(lo),glm::abs(hi)));OpenShareUpload(*gs);out.push_back({gs,p.screen});}
+    for(auto& p:shape(what))out.push_back({made_from(from,g0,s0,p),p.screen});
     return out;
 }
 inline void picture(SW* sw,Piece what,const glm::mat4& m,int oid,float size,std::vector<SCENEGLOBSET>& out){

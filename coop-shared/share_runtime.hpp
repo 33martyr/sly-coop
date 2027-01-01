@@ -645,6 +645,7 @@ public:
         return true;
     }
     // Watching a friend: around them by the right stick, nearer when a wall is in the way.
+    clothes::Worn wornSent_{};U64 wornAt_{};
     bool dressOn_{};float dressTurn_{};
     // In the Customize page the camera stands in front of the player, who shows beside the menu.
     void camera(CAMERA& cam){
@@ -866,6 +867,12 @@ public:
             if(pl::lands.empty()){if(COOP_SLY3)pl::lands.assign(std::begin(pl::sly3),std::end(pl::sly3));else pl::lands.assign(std::begin(pl::sly2),std::end(pl::sly2));}
             pl::here=at;pl::host=!in||!self_;pl::lands_note=!roams()?"Only in free roam: a mission game goes where its story goes":police?"Not during a round of Cops and Robbers":pl::host?"Everybody in the room comes along":"The host travels for the room: your wish goes to the chat";
         }
+        {const CRef ref=RefGetProgress({"loot","ccoin"});clothes::coins=ref.m_tagk==TAGK_S32?ref.m_n:ref.m_tagk==TAGK_F32?int(ref.m_g):0;}
+        if(static const char* t=std::getenv("S2COOP_TESTWEAR");t){static unsigned n=0;int s=0,i=0,give=-1;unsigned at=0;if(++n==1)looks::file.clear();   // tests: "SHELF,ITEM@STEP,COINS;..."
+            for(const char* q=t;q;q=std::strchr(q,';')?std::strchr(q,';')+1:nullptr)if(std::sscanf(q,"%d,%d@%u,%d",&s,&i,&at,&give)>=3&&at==n){if(give>=0){CRef r;r.SetS32(give);FSetProgress({"loot","ccoin"},r);clothes::coins=give;}clothes::want_shelf=s;clothes::want_item=i;give=-1;}}
+        if(clothes::want_shelf>=0){int pay=0;const int s=clothes::want_shelf,n=clothes::want_item;clothes::want_shelf=-1;
+            if(clothes::choose(s,n,clothes::coins,pay)){if(pay){CRef r;r.SetS32(clothes::coins-pay);FSetProgress({"loot","ccoin"},r);clothes::coins-=pay;PsndStartSound(0x29);}looks::save();}
+            std::fprintf(stderr,"[Shop] %s, %d coins left\n",clothes::said.c_str(),clothes::coins);}
         if(pl::pick>=0&&std::size_t(pl::pick)<pl::people.size()){const auto p=pl::people[std::size_t(pl::pick)];pl::pick=-1;if(p.can){wantOid_=p.guest?pl::people[0].oid:p.oid;wantGuest_=p.guest;looks::wanted=p.guest;looks::save();
                 bool ok=cur->oid==wantOid_;if(!ok&&cid!=COOPCID(0x46)){ok=become(sw,wantOid_);if(ok){own_=wantOid_;keep_=false;}}std::fprintf(stderr,"[Place] plays as %s: %d\n",p.name.c_str(),int(ok));}}
         pl::pick=-1;
@@ -991,11 +998,13 @@ public:
             else if(U8(g->type)==loot::picked_type){if(auto v=loot::picked(m.data)){if(!self_)(void)motor.share_relay(g->origin,m.data);loot::receive(*v);}}
             else if(U8(g->type)==chat::type){if(auto v=chat::decode(m.data)){if(!self_)(void)motor.share_relay(g->origin,m.data);if(v->kind==chat::Kind::say)std::fprintf(stderr,"[Chat] slot=%u says %zu letters\n",g->origin,v->text.size());chat::room.receive(*v,g->origin,now);}}
             else if(U8(g->type)==toss::type){if(auto v=toss::decode(m.data)){if(!self_&&v->target)(void)motor.share_relay(g->origin,m.data);if(v->target==self_)receive_toss(*v,g->origin,now);}}
+            else if(U8(g->type)==clothes::type){if(auto v=clothes::decode(m.data);v&&g->origin!=self_){if(clothes::friends[g->origin]!=*v)std::fprintf(stderr,"[Shop] slot=%u wears %d %d\n",g->origin,v->hat,v->glasses);clothes::friends[g->origin]=*v;if(!self_)(void)motor.share_relay(g->origin,m.data);}}
             else if(U8(g->type)==card::type){if(auto v=card::decode(m.data);v&&g->origin!=self_){card::all[g->origin]=*v;if(!self_)(void)motor.share_relay(g->origin,m.data);}}
             else if(U8(g->type)==lead::type){if(auto v=lead::ahead(m.data);v&&(v->kind!=2||!g->origin))receive_ahead(*v,now);}
             else if(g->type==Type::task_done){if(auto v=task_done(m.data);v&&OpenShareProgress())receive_done(*v,g->origin,now);}
         }
         if(const auto me=looks::own();lookSent_!=me||now-lookAt_>=3000)if(motor.share_send(looks::encode(h,me))){lookSent_=me;lookAt_=now;}
+        if(clothes::mine!=wornSent_||now-wornAt_>=3000)if(motor.share_send(clothes::encode(h,clothes::mine))){wornSent_=clothes::mine;wornAt_=now;}
         step_chat(motor,*c,h,now);step_card(motor,h,now);
         loot::self=self_;loot::active=true;loot::send(motor,h);things::active=true;things::test(steps_,PloPoCurrent(sw));things::send(motor,h,player,now,!self_);
         fight::test_step();fight::aim([](const glm::vec3& a,const glm::vec3& b){return clear_way(a,b)>=1.f;});if(!self_)for(const auto& v:fight::waiting)cops::hit_seen(motor,0,v.target);fight::send(motor,h);cops::step(motor,h,sw,self_,now);

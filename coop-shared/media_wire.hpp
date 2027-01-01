@@ -17,10 +17,17 @@ struct Sound{U16 serial{};U32 at{};std::int16_t first{};U8 step{};std::vector<U8
 inline bool good_name(const std::string& s){   // a plain file name, never a path
     if(s.size()>80)return false;for(char c:s)if(U8(c)<32||c=='/'||c=='\\'||c==':')return false;return s.find("..")==std::string::npos;
 }
+// A YouTube film is named by its eleven letters alone; they become part of an address, so nothing else may pass.
+inline bool tube_id(const std::string& s){if(s.size()!=11)return false;for(char c:s)if(!((c>='a'&&c<='z')||(c>='A'&&c<='Z')||(c>='0'&&c<='9')||c=='-'||c=='_'))return false;return true;}
+inline std::string tube_find(const std::string& t){   // in a link somebody copied
+    for(const char* k:{"youtu.be/","youtube.com/watch?","youtube.com/shorts/","youtube.com/live/","youtube.com/embed/"}){auto p=t.find(k);if(p==std::string::npos)continue;p+=std::string(k).size();
+        if(std::string(k)=="youtube.com/watch?"){auto v=t.find("v=",p);while(v!=std::string::npos&&v!=p&&t[v-1]!='&')v=t.find("v=",v+1);if(v==std::string::npos)continue;p=v+2;}
+        const auto id=t.substr(p,11);if(tube_id(id)&&(p+11>=t.size()||!tube_id(t.substr(p+1,11))))return id;}
+    return {};}
 inline Bytes encode(Header h,const State& s){h.type=Type(state_type);auto o=share::detail::head(h);o.u(U8(s.what));o.u(U8(s.from));o.u(s.serial);o.u(s.ms);o.u(U8(s.file.size()));o.b.insert(o.b.end(),s.file.begin(),s.file.end());return o.b;}
 inline std::optional<State> state(std::span<const U8> b){
     share::detail::In i{share::body(b)};State s;const U8 w=i.u<U8>(),f=i.u<U8>();s.serial=i.u<U16>();s.ms=i.u<U32>();const U8 n=i.u<U8>();if(!i.ok||w>1||f>2||i.b.size()!=n||s.ms>4u*3600u*1000u)return {};
-    s.what=What(w);s.from=From(f);s.file.assign(i.b.begin(),i.b.end());if(!good_name(s.file)||(s.from==From::off)!=s.file.empty()||(s.what==What::film&&s.from==From::own))return {};return s;
+    s.what=What(w);s.from=From(f);s.file.assign(i.b.begin(),i.b.end());if(!good_name(s.file)||(s.from==From::off)!=s.file.empty()||(s.what==What::film&&s.from==From::own&&!tube_id(s.file)))return {};return s;
 }
 inline Bytes encode(Header h,const Sound& s){h.type=Type(sound_type);auto o=share::detail::head(h);o.u(s.serial);o.u(s.at);o.u(U16(s.first));o.u(s.step);o.b.insert(o.b.end(),s.nibbles.begin(),s.nibbles.end());return o.b;}
 inline std::optional<Sound> sound(std::span<const U8> b){

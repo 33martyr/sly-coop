@@ -1,8 +1,12 @@
-# What works and what is missing (R33)
+# What works and what is missing (R34)
 
 Everything in the [README](../README.md) works with two or three games on one PC, checked by automatic tests for both games.
 
-New in R33, tried with two and three games on one PC:
+New in R34, tried with two games on one PC, not yet between two PCs:
+- Both games: a clothing shop in F4, 16 hats and 8 pairs of glasses of our own for Sly, Bentley and Murray. On Bentley, his helmet covers part of some of them.
+- Both games: YouTube films on the TVs, with two programs of others that the player adds (yt-dlp and deno). Not included; each player's PC gets the film itself.
+
+From R33, tried with two and three games on one PC:
 - Both games: a loading screen with the name of the next map and a tip. It stays as long as the map takes to load, from about one to six seconds here. The launcher shows a tip while the game opens.
 
 From R32, tried with two and three games on one PC, not yet between two PCs:

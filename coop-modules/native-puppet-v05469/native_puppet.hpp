@@ -604,8 +604,8 @@ public:
     void collect_part_oids(std::vector<std::pair<OID,OID>>& out) const {
         for(const auto& p:parts_)if(p.own)out.emplace_back(p.own->oid,p.source?p.source->oid:-1);
     }
-    bool joint(int tag,glm::mat4& m) const {   // the innermost of that number
-        if(!active_||!ready_||!source_root_)return false;bool has=false;for(const auto& j:joints_)if(j.source_owner==source_root_&&j.own&&j.own->tag==tag&&(j.own->kind==6||j.own->kind==13)){m=j.own->matWorld;has=true;}return has;
+    bool joint(int tag,glm::mat4& m,bool any=false) const {   // the innermost of that number
+        if(!active_||!ready_||!source_root_)return false;bool has=false;for(const auto& j:joints_)if(j.source_owner==source_root_&&j.own&&j.own->tag==tag&&(any||j.own->kind==6||j.own->kind==13)){m=j.own->matWorld;has=true;}return has;
     }
     bool hand_transforms(glm::mat4& right,glm::mat4& left) const {
         if(!active_||!ready_||!source_root_)return false;

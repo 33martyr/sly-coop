@@ -3,6 +3,7 @@
 #pragma once
 // What each player looks like: colours per part for every character, and the colour of their name marker.
 // Kept in the co-op profile (coop-looks.ini) and told to the room. No engine types.
+#include "clothes_list.hpp"
 #include "paint.hpp"
 #include "share-v05469/wire.hpp"
 #include <cstdio>
@@ -54,15 +55,19 @@ inline void save(){
     if(dual_owned)f<<"dual_canes = 1 "<<int(dual_on)<<" 0 1\n";
     if(emblem)f<<"emblem = "<<int(emblem)<<" 0 0 1\n";if(mask)f<<"mask = "<<int(mask)<<" 0 0 1\n";if(emblem_tint.strength)put("emblem_color",emblem_tint);if(mask_tint.strength)put("mask_color",mask_tint);
     if(aura)f<<"effect = "<<int(aura)<<" 0 0 1\n";if(aura_tint.strength)put("effect_color",aura_tint);
+    if(clothes::mine.hat)f<<"hat = "<<int(clothes::mine.hat)<<" 0 0 1\n";if(clothes::mine.glasses)f<<"glasses = "<<int(clothes::mine.glasses)<<" 0 0 1\n";
+    for(int n=0;n<clothes::shelves;++n)if(const auto b=clothes::owned[std::size_t(n)])f<<"bought"<<n<<" = "<<(b&255)<<' '<<(b>>8&255)<<' '<<(b>>16&255)<<" 1\n";
     if(wanted)f<<"play_as = "<<wanted<<" 0 0 1\n";
 }
 inline void load(const std::filesystem::path& from){
-    file=from;mine={};wardrobe={};name={};wanted=0;dual_owned=dual_on=false;emblem=mask=0;emblem_tint=mask_tint={};aura=0;aura_tint={};std::ifstream f(from);for(std::string l;std::getline(f,l);){
+    file=from;mine={};wardrobe={};name={};wanted=0;dual_owned=dual_on=false;emblem=mask=0;emblem_tint=mask_tint={};aura=0;aura_tint={};clothes::mine={};clothes::owned={};std::ifstream f(from);for(std::string l;std::getline(f,l);){
         const auto e=l.find(" = ");if(e==std::string::npos)continue;const auto k=l.substr(0,e);unsigned r,g,b,s;
         if(std::sscanf(l.c_str()+e+3,"%u %u %u %u",&r,&g,&b,&s)!=4||r>255||g>255||b>255||!s||s>255)continue;
         const Tint t{std::uint8_t(r),std::uint8_t(g),std::uint8_t(b),std::uint8_t(s)};if(k=="name"){name=t;continue;}
         if(k=="dual_canes"){dual_owned=r==1;dual_on=r==1&&g==1;continue;}
         if(k=="emblem"){emblem=r<64?std::uint8_t(r):0;continue;}if(k=="mask"){mask=r<64?std::uint8_t(r):0;continue;}if(k=="emblem_color"){emblem_tint=t;continue;}if(k=="mask_color"){mask_tint=t;continue;}
+        if(k=="hat"){clothes::mine.hat=r<=unsigned(clothes::counts[0])?std::uint8_t(r):0;continue;}if(k=="glasses"){clothes::mine.glasses=r<=unsigned(clothes::counts[1])?std::uint8_t(r):0;continue;}
+        if(k=="bought0"||k=="bought1"){clothes::owned[std::size_t(k[6]-48)]=r|g<<8|b<<16;continue;}
         if(k=="effect"){aura=r<unsigned(aura_count)?std::uint8_t(r):0;continue;}if(k=="effect_color"){aura_tint=t;continue;}
         if(k=="play_as"){wanted=r<=4+paint::guests_most&&r!=4?int(r):0;continue;}
         for(unsigned w=1;w<whos;++w){const auto p=paint::parts(Who(w));for(std::size_t i=0;i<p.size();++i){const auto key=key_of(w)+"."+p[i].key;if(k==key)mine[w][i]=t;for(unsigned n=0;n<3;++n)if(k=="kept"+std::to_string(n+1)+"."+key)wardrobe[n][w][i]=t;}}

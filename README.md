@@ -34,7 +34,7 @@ It adds co-op to [SafeHouse](https://github.com/FridiNaTor1/SafeHouse). **You ne
 
 | Key in the game | |
 |---|---|
-| F4 | Room menu: players, options, characters, travel, clothes, Cops and Robbers |
+| F4 | Room menu: players, options, characters, travel, clothes and their shop, Cops and Robbers |
 | T | Chat |
 | G | Emotes |
 | Tab (hold) | Player card |

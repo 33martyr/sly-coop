@@ -14,6 +14,9 @@
 #include <filesystem>
 #include <fstream>
 #include <functional>
+#include <map>
+#include "gl.h"
+#include <GLFW/glfw3.h>
 #if COOP_SLY3
 #include "media_names3.hpp"
 #endif
@@ -58,17 +61,42 @@ inline std::string film_sound(const std::string& file){   // in the player's lan
     for(const auto& l:{mine,std::string("English"),std::string("English (UK)")}){for(const char* x:{".flac",".wav"}){v.push_back(home/l/(stem+x));v.push_back(home/l/(bare+x));if(!g_disc.DirLanguages().empty())v.push_back(cane::path(g_disc.DirLanguages())/l/"Movies"/(bare+x));}}
     for(const auto& p:v)if(fs::is_regular_file(p,ec))return text_of(p);return {};
 }
+// YouTube on the TVs: every player's own PC gets the film, with two programs of others that the player has put in a folder.
+inline std::string tube_home(){if(auto e=told(L"S2COOP_YOUTUBE");!e.empty())return e;return text_of(cane::userDirectory()/"YouTube");}
+inline std::string tube_box(){return text_of(cane::userDirectory()/"YouTube films");}
+inline Fetch& fetch(){static Fetch f;return f;}inline std::map<std::string,std::string> tube_title;
+struct Tube{std::string id;bool mine=false,on=false;U32 ms=0;U64 heard=0,since=0;};inline Tube tube;   // what is being fetched: for everybody (mine), or because a friend shows it
+inline std::string film_title(const State& s){if(s.from!=From::own)return title(s.file);const auto t=tube_title.find(s.file);return "YouTube: "+(t==tube_title.end()?s.file:t->second);}
+inline void tube_folder(){
+    std::error_code ec;const auto u=tube_home();const fs::path p(std::u8string(u.begin(),u.end()));fs::create_directories(p,ec);const auto f=p/"How to get YouTube on the TVs.txt";if(fs::exists(f,ec))return;std::ofstream o(f);
+    o<<"The TVs can show YouTube films with two free programs made by others. They are not part of this mod.\nPut both files in this folder:\n\n  yt-dlp.exe   from  https://github.com/yt-dlp/yt-dlp/releases/latest\n  deno.exe     from  https://github.com/denoland/deno/releases/latest  (inside deno-x86_64-pc-windows-msvc.zip)\n\nThen copy a YouTube link, walk up to a TV, press Circle and choose \"YouTube: play the link I copied\".\nEverybody who wants to see it needs the two files. Your PC gets the film itself (360p) and removes it when the game starts again.\nYouTube's rules do not allow getting films this way; it is your choice. It can stop working when YouTube changes; a newer yt-dlp.exe often helps.\n";
+}
 inline void tell(std::string s,U64 now){note=std::move(s);note_at=now;}
 inline void apply(const State& s,U8 by,U8 self,U64 now){
     const bool is_song=s.what==What::song;auto& cur=is_song?now_song:now_film;auto& who=is_song?song_by:film_by;const bool same=who==by&&cur.serial==s.serial&&cur.file==s.file&&cur.from==s.from;
-    if(same){if(by==self||s.from!=From::game||s.from==From::off)return;const U32 at=is_song?song().at_ms():film().at_ms();const bool over=is_song?song().ended():film().ended();if(over||(at>s.ms?at-s.ms:s.ms-at)<1500){cur.ms=s.ms;return;}}
+    if(same){const bool yt=!is_song&&s.from==From::own;if(yt&&tube.on){tube.ms=s.ms;tube.heard=now;return;}if(by==self||(s.from!=From::game&&!yt))return;const U32 at=is_song?song().at_ms():film().at_ms();const bool over=is_song?song().ended():film().ended();if(over||(at>s.ms?at-s.ms:s.ms-at)<1500){cur.ms=s.ms;return;}}
     cur=s;who=by;std::fprintf(stderr,"[Media] slot=%u %s %s at %u ms\n",by,is_song?"song":"film",s.from==From::off?"off":s.file.c_str(),s.ms);
     if(s.from==From::off){is_song?song().stop():film().stop();if(!is_song){const std::vector<U8> dark(8*8*4,24);CoopScreenPicture(1,dark.data(),8,8);}return;}
     const std::string home=text_of(cane::path(g_disc.Path())/(is_song?"Music":"Movies"));
     if(is_song){if(s.from==From::own&&by!=self){song().listen();return;}const auto p=plain_path(s.from==From::own?folder():home,s.file);if(p.empty()){tell("This song is not on this PC.",now);song().stop();return;}song().play(p,s.from==From::own,s.ms,s.from==From::own);}
+    else if(s.from==From::own){
+        if(!tube_id(s.file))return;film().stop();if(const auto p=plain_path(tube_box(),s.file+".mp4");!p.empty()){film().play(p,p,s.ms);return;}
+        if(!Fetch::ready(tube_home())){tell("A friend shows a YouTube film. TV menu: how to see it.",now);return;}
+        tube={s.file,false,true,s.ms,now,now};fetch().start(tube_home(),tube_box(),s.file);tell("Getting the YouTube film...",now);}
     else{const auto p=plain_path(home,s.file);if(p.empty()){tell("This film is not on this PC.",now);film().stop();return;}film().play(p,film_sound(s.file),s.ms);}
 }
 inline std::vector<State> wishes;
+inline void tube_ask(const std::string& id,U64 now){   // this player wants it on every TV
+    if(!tube_id(id)){tell("Copy a YouTube link first.",now);return;}if(!Fetch::ready(tube_home())){tube_folder();tell("YouTube needs two programs: see the folder.",now);return;}
+    if(!plain_path(tube_box(),id+".mp4").empty()){State s;s.what=What::film;s.from=From::own;s.file=id;wishes.push_back(s);return;}
+    tube={id,true,true,0,now,now};fetch().start(tube_home(),tube_box(),id);tell("Getting the YouTube film...",now);std::fprintf(stderr,"[Media] gets %s\n",id.c_str());}
+inline void tube_step(U64 now){
+    static bool clean=false;if(!clean){clean=true;std::error_code ec;const auto u=tube_box();for(const auto& e:fs::directory_iterator(fs::path(std::u8string(u.begin(),u.end())),ec)){auto n=text_of(e.path().filename());if(n.size()>8&&n.compare(n.size()-8,8,".new.mp4")==0)n.erase(n.size()-8);else if(n.size()>4&&n.compare(n.size()-4,4,".mp4")==0)n.erase(n.size()-4);else continue;std::error_code e2;if(tube_id(n))fs::remove(e.path(),e2);}}   // last time's films, ours only
+    if(!tube.on)return;const auto is=fetch().is();if(is==Fetch::Is::busy){if(now-note_at>900)tell("Getting the YouTube film... "+std::to_string((now-tube.since)/1000)+" s",now);return;}tube.on=false;
+    if(is!=Fetch::Is::done){const auto w=fetch().why();std::fprintf(stderr,"[Media] %s\n",w.c_str());if(!w.empty())tell(w,now);return;}
+    tube_title[tube.id]=shown(fetch().title());std::fprintf(stderr,"[Media] has %s: %s\n",tube.id.c_str(),tube_title[tube.id].c_str());tell(tube_title[tube.id],now);
+    if(tube.mine){State s;s.what=What::film;s.from=From::own;s.file=tube.id;wishes.push_back(s);}
+    else if(now_film.from==From::own&&now_film.file==tube.id)film().play(fetch().path(),{},tube.ms+U32(now-tube.heard));}
 inline void wish(What w,const Entry* e){State s;s.what=w;if(e){s.from=e->from;s.file=e->file;}wishes.push_back(s);}
 inline void next_song(){for(std::size_t i=0;i<songs.size();++i)if(songs[i].file==now_song.file&&songs[i].from==now_song.from){wish(What::song,&songs[(i+1)%songs.size()]);return;}wish(What::song,nullptr);}
 // The DJ's lights: bars that move with the song.
@@ -90,7 +118,8 @@ inline void step(mo::Runtime* motor,const Header* h,SW* sw,const LO* player,U64 
     for(const auto& [id,b]:build::list)if(build::own_shape(b.o.kind)){const auto d=me-glm::vec3(b.o.p[0],b.o.p[1],b.o.p[2]+75.f);const float l=glm::length(d);if(b.o.kind==build::Kind::dj)dj=std::min(dj,l);if(b.o.kind==build::Kind::tv)tv=std::min(tv,l);
         if(player&&l<150.f+build::reach(sw,b.o)*.6f&&l<best){best=l;near_=int(b.o.kind);}}
     if(static const char* t=std::getenv("S2COOP_TESTMEDIA");t){static unsigned n=0;++n;for(const char* q=t;q;q=std::strchr(q,';')?std::strchr(q,';')+1:nullptr){char w[8]{};int k=0;unsigned at=0;   // tests: "song:3@400;film:0@500;ask:4@600"
-        if(std::sscanf(q,"%7[a-z]:%d@%u",w,&k,&at)==3&&at==n){if(!listed)look();const std::string s=w;if(s=="ask")asked=k;else{const auto& l=s=="film"?films:songs;wish(s=="film"?What::film:What::song,k>=0&&k<int(l.size())?&l[std::size_t(k)]:nullptr);}}}}
+        if(std::sscanf(q,"%7[a-z]:%d@%u",w,&k,&at)==3&&at==n){if(!listed)look();const std::string s=w;if(s=="tube"){static const char* y=std::getenv("S2COOP_TESTTUBE");tube_ask(y?y:"",now);}else if(s=="ask")asked=k;else{const auto& l=s=="film"?films:songs;wish(s=="film"?What::film:What::song,k>=0&&k<int(l.size())?&l[std::size_t(k)]:nullptr);}}}}
+    tube_step(now);
     for(auto& s:wishes){if(!++serial)++serial;s.serial=serial;apply(s,self,self,now);send(motor,h,s,self);(s.what==What::song?song_told:film_told)=now;}wishes.clear();
     // Whoever started it says how far it is now and then: for those who came later, and to keep everybody together.
     if(now_song.from!=From::off&&song_by==self){if(song().ended())next_song();else if(now-song_told>3000){song_told=now;auto s=now_song;s.ms=song().at_ms();send(motor,h,s,self);}}
@@ -106,7 +135,7 @@ inline void step(mo::Runtime* motor,const Header* h,SW* sw,const LO* player,U64 
 inline void receive(const State& s,U8 from,U8 self,U64 now){apply(s,from,self,now);}
 inline void receive(const Sound& s,U8 from){if(now_song.from==From::own&&song_by==from&&s.serial==now_song.serial)song().hear(s);}
 inline void text(int w,int h,U64 now){   // what Circle does here
-    if(build::open)return;const auto* font=PfontHud();if(!font)return;std::string s;if(!note.empty()&&now-note_at<4000)s=note;else if(near_==int(build::Kind::dj))s=now_song.from==From::off?"Circle: pick a song":"Now: "+title(now_song.file)+"   Circle: change";else if(near_==int(build::Kind::tv))s=now_film.from==From::off?"Circle: pick a film":"Now: "+title(now_film.file)+"   Circle: change";else if(near_==int(build::Kind::mirror))s="Circle: change your look";if(s.empty())return;
+    if(build::open)return;const auto* font=PfontHud();if(!font)return;std::string s;if(!note.empty()&&now-note_at<4000)s=note;else if(near_==int(build::Kind::dj))s=now_song.from==From::off?"Circle: pick a song":"Now: "+title(now_song.file)+"   Circle: change";else if(near_==int(build::Kind::tv))s=now_film.from==From::off?"Circle: pick a film":"Now: "+film_title(now_film)+"   Circle: change";else if(near_==int(build::Kind::mirror))s="Circle: change your look";if(s.empty())return;
     constexpr float depth=16765000.f;g_hud.Begin();g_hud.FillScreenRect(150.f,392.f,490.f,412.f,glm::vec4(4,9,14,90),depth/16777216.f-.0001f);g_hud.DrawTextBox(*font,nullptr,s,-160.f,(396.f-224.f)*1.1f,13.f,1.f,1.f,0.f,0.f,0,0,glm::vec4(120,112,90,0),glm::vec4(1.f),glm::vec4(0.f),depth+100.f,false);g_hud.Flush(w,h);
 }
 }
@@ -114,8 +143,9 @@ inline void text(int w,int h,U64 now){   // what Circle does here
 #include <SDL.h>
 namespace slycoop::media {
 int menu_asked(){const int a=asked;asked=-1;if(a==int(build::Kind::dj)||a==int(build::Kind::tv))look();return a;}
-std::vector<std::string> menu_list(bool f){std::vector<std::string> v;for(const auto& e:f?films:songs)v.push_back((e.from==From::own?"Mine: ":"")+e.title);return v;}
-std::string menu_now(bool f){const auto& s=f?now_film:now_song;return s.from==From::off?"":title(s.file);}
-void menu_pick(bool f,int i){const auto& l=f?films:songs;wish(f?What::film:What::song,i>=0&&i<int(l.size())?&l[std::size_t(i)]:nullptr);}
+std::vector<std::string> menu_list(bool f){std::vector<std::string> v;if(f)v.push_back(Fetch::ready(tube_home())?"YouTube: play the link I copied":"YouTube: how to get it (a folder)");for(const auto& e:f?films:songs)v.push_back((e.from==From::own?"Mine: ":"")+e.title);return v;}
+std::string menu_now(bool f){const auto& s=f?now_film:now_song;return s.from==From::off?"":f?film_title(s):title(s.file);}
+namespace {void open_folder(const std::string& s){std::string url="file:///";for(char c:s)if(c==' ')url+="%20";else url+=c=='\\'?'/':c;(void)SDL_OpenURL(url.c_str());}}
+void menu_pick(bool f,int i){const auto& l=f?films:songs;if(f&&i==0){const U64 now=mo::bus::steady_ms();if(!Fetch::ready(tube_home())){tube_folder();open_folder(tube_home());return;}const char* t=g_gl.window?glfwGetClipboardString(g_gl.window):nullptr;tube_ask(tube_find(t?t:""),now);return;}if(f&&i>0)--i;wish(f?What::film:What::song,i>=0&&i<int(l.size())?&l[std::size_t(i)]:nullptr);}
 void menu_folder(){const auto p=(cane::userDirectory()/"DJ Music").generic_u8string();std::string url="file:///";for(char8_t c:p){if(c==' ')url+="%20";else url+=char(c);}(void)SDL_OpenURL(url.c_str());}
 }
