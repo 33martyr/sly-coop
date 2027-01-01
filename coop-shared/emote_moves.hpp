@@ -6,8 +6,8 @@
 #include <algorithm>
 #include <cmath>
 namespace slycoop::emote {
-enum Kind:int{none,wave,bow,cheer,dance,laugh,point,sit,clap,shrug,last=shrug};
-inline constexpr const char* names[]={"","Wave","Bow","Cheer","Dance","Laugh","Point","Sit down","Clap","Shrug"};
+enum Kind:int{none,wave,bow,cheer,dance,laugh,point,sit,clap,shrug,last=shrug,hold};   // hold: not in the list; the arms alone, a friend on top of them
+inline constexpr const char* names[]={"","Wave","Bow","Cheer","Dance","Laugh","Point","Sit down","Clap","Shrug","Hold"};
 struct Vec{float x=0,y=0,z=0;};
 // Hands are told in the chest's own frame, so they turn with it. way_: where the fingers point.
 struct Shape{Vec hip;float yaw=0,pitch=0,roll=0,head=0,nod=0;Vec hand_r,way_r,hand_l,way_l,foot_r,foot_l;};
@@ -27,10 +27,12 @@ inline Shape at(int k,float t){
     case sit:{const float u=ease(t/.5f);s.hip={-10*u,0,-50*u};s.pitch=-14*u;s.nod=6*u;to(s.hand_l,{-30,32,-2},u);to(s.way_l,{-.6f,.4f,-.7f},u);to(s.hand_r,{-30,-32,-2},u);to(s.way_r,{-.6f,-.4f,-.7f},u);to(s.foot_l,{44,18,-66},u);to(s.foot_r,{40,-16,-66},u);break;}
     case clap:{const float g=5+9*(.5f+.5f*w(2.8f));to(s.hand_l,{36,g,50},up);to(s.way_l,{.5f,-.2f,.85f},up);to(s.hand_r,{36,-g,50},up);to(s.way_r,{.5f,.2f,.85f},up);s.hip.z=-2*up;break;}
     case shrug:to(s.hand_l,{18,46,34},up);to(s.way_l,{.4f,.9f,.3f},up);to(s.hand_r,{18,-46,34},up);to(s.way_r,{.4f,-.9f,.3f},up);s.hip.z=2*up;s.head=9*up;s.roll=4*up;break;
+    case hold:s.hand_l={4,27,100};s.way_l={-.1f,-.55f,.8f};s.hand_r={4,-27,100};s.way_r={-.1f,.55f,.8f};break;
     default:break;}
     return s;}
 // What the player is doing; the keys and the room menu start it, moving ends it.
 inline int now=none,chosen=wave;inline float since=0;inline bool list=false;inline float list_until=0;
+inline bool carrying=false;   // Murray has a friend on his hands: the legs walk on
 inline void play(int k){if(k<wave||k>last)return;now=chosen=k;since=0;list=false;}
 inline void stop(){now=none;}
 inline void step(float dt,bool moved){if(!now)return;since+=dt;if((moved&&since>.15f)||(length(now)>0&&since>=length(now)))stop();}

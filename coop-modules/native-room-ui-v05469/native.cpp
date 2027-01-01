@@ -10,6 +10,7 @@
 #include "joy.h"
 #include "coop-shared/chat.hpp"
 #include "coop-shared/build_keys.hpp"
+#include "coop-shared/card.hpp"
 #include <chrono>
 #include <GLFW/glfw3.h>
 #include <algorithm>
@@ -27,7 +28,7 @@ std::array<bool,max_keyboard> own_keys(GLFWwindow* w){
         GLFW_KEY_F4,GLFW_KEY_ENTER,GLFW_KEY_KP_ENTER,GLFW_KEY_ESCAPE,GLFW_KEY_UP,
         GLFW_KEY_DOWN,GLFW_KEY_LEFT,GLFW_KEY_RIGHT,GLFW_KEY_BACKSPACE,GLFW_KEY_DELETE,
         GLFW_KEY_MINUS,GLFW_KEY_PERIOD,GLFW_KEY_KP_DECIMAL,GLFW_KEY_KP_SUBTRACT,
-        GLFW_KEY_LEFT_SHIFT,GLFW_KEY_RIGHT_SHIFT
+        GLFW_KEY_LEFT_SHIFT,GLFW_KEY_RIGHT_SHIFT,GLFW_KEY_TAB
     };
     for(int k:special)read(k);
     for(int k=GLFW_KEY_A;k<=GLFW_KEY_Z;++k)read(k);
@@ -65,6 +66,7 @@ void builder_keys(GLFWwindow* w){
 }
 void NativeRoomUi::filter_pc_input(GLFWwindow* w,bool ordinary_local_play,bool scripted,
                                   U16& buttons,float& xl,float& yl,float& xr,float& yr){
+    card::show=false;
     // Refuse to poll anything unless the game's own supplied window is
     // focused. Never use global GetAsyncKeyState, capture, or overlay pause.
     if(!w||!ordinary_local_play||scripted||glfwGetWindowAttrib(w,GLFW_FOCUSED)!=GLFW_TRUE){
@@ -74,7 +76,8 @@ void NativeRoomUi::filter_pc_input(GLFWwindow* w,bool ordinary_local_play,bool s
     }
     const auto now=own_keys(w);
     const auto current_pad=buttons;
-    if(was_focused_&&!panel_.visible()&&!chat::room.open){builder_keys(w);
+    if(was_focused_&&!panel_.visible()&&!chat::room.open){builder_keys(w);if(OpenBuildOpen()){if(now[GLFW_KEY_ENTER]||now[GLFW_KEY_KP_ENTER])buttons&=U16(~BTN_Start);if(now[GLFW_KEY_UP]||now[GLFW_KEY_DOWN]||now[GLFW_KEY_LEFT]||now[GLFW_KEY_RIGHT])buttons&=U16(~(BTN_Up|BTN_Down|BTN_Left|BTN_Right));}   // Enter places: it is not the pause too
+        card::show=now[GLFW_KEY_TAB]&&chat::room.scoped;   // Tab held: the player card
         // G: the list of emotes; then a number, or G again for the last one.
         if(now[GLFW_KEY_G]&&!previous_[GLFW_KEY_G])OpenEmoteKey(0);for(int n=1;n<=9;++n)if(now[unsigned(GLFW_KEY_0+n)]&&!previous_[unsigned(GLFW_KEY_0+n)])OpenEmoteKey(n);}
     if(was_focused_&&!panel_.visible()&&chat_keys(w,now,previous_,chat::room.scoped)){   // typing: the character stands still

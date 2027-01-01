@@ -6,6 +6,7 @@
 #include "engine.hpp"
 #include "bodies.hpp"
 #include "fight_wire.hpp"
+#include "card.hpp"
 #include "session-runtime-v05469/runtime.hpp"
 #include "actor.h"
 #include "aihit.h"
@@ -64,7 +65,7 @@ inline void receive(const Hit& v,U8 from,U8 self){
     if(!pvp||!can_be_hit(a))return;
     CTMSG m;m.grfFilter=0x200;m.nState=-int(v.power);m.vec=glm::vec3(v.x,v.y,v.z);m.pos=PosLoWorld(me);m.ploReceiver=me;
     m.ploSender=nullptr;const int before=a->dmg.pcount?*a->dmg.pcount:-1;
-    const bool took=FAcceptDamage(a,&m);if(took)++taken;
+    const bool took=FAcceptDamage(a,&m);if(took)++taken;if(took&&before>0&&a->dmg.pcount&&*a->dmg.pcount<=0&&from<max_slots)card::more(card::mine.by[from]);
     std::fprintf(stderr,"[Fight] hit by slot=%u power=%u: %s, health %d -> %d\n",from,v.power,took?"taken":"shrugged off",before,a->dmg.pcount?*a->dmg.pcount:-1);
 }
 // L2 held: face the nearest friend in sight. With PvP on and friends here, the L2 gadget is R1 + L2.

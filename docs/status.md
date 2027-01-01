@@ -1,8 +1,11 @@
-# What works and what is missing (R30)
+# What works and what is missing (R31)
 
 Everything in the [README](../README.md) works with two or three games on one PC, checked by automatic tests for both games.
 
-New in R30:
+New in R31, tried with two and three games on one PC, not yet between two PCs:
+- Both games: a player card (hold Tab), guards placed with the builder (not kept in a layout, twelve at most), places for Cops and Robbers marked with the builder, and Murray lifting and throwing Bentley.
+
+From R30:
 - Both games: the dual canes move like those of Bandwidth of Thieves; animations credits go to Jedebiah. In Sly 2 the two short canes are the game's own, read from your disc.
 - Both games: Murray's skin takes the colour you choose, and his mask, gloves and shoes have a row of their own.
 - Both games: nine emotes on G, for Sly, Bentley and Murray. The colour of the eyes can be chosen for Sly, Murray and Carmelita.

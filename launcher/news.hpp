@@ -5,7 +5,7 @@
 // is downloaded: the player is shown where to get it.
 #include "gate.hpp"
 namespace slylauncher::news {
-inline constexpr int version=30;   // ours: R30 = v0.30.0
+inline constexpr int version=31;   // ours: R31 = v0.31.0
 inline constexpr const wchar_t* page=L"https://github.com/33martyr/sly-coop/releases/latest";
 // The number in "tag_name": "v0.31.0"; 0 when the answer is something else.
 inline int number(const std::string& answer){

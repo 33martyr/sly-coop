@@ -29,7 +29,9 @@ inline void step(mo::Runtime& motor,const Header& h,SW* sw,U8 self,U64 now){
             now_={};now_.round=s.round_id;glm::vec3 key=at;float best=-1;for(const auto& t:trail)if(const float d=glm::length(t-at);d<4500.f&&d>best)best=d,key=t;
             if(best<1200.f){float off=1e9f;   // nobody has walked far yet: beside a guard or a crate, about 2500 away
                 for(const auto& o:sw->aploAll)if(o&&o->fInWorld&&(FBreakableIntact(o.get())||PguardFromLo(o.get()))){const auto p=PosLoWorld(o.get());const float d=glm::length(p-at);if(d>900.f&&d<4500.f&&std::fabs(p.z-at.z)<700.f&&std::fabs(d-2500.f)<off)off=std::fabs(d-2500.f),key=p+glm::vec3(0,0,70);}}
-            for(int i=0;i<3;++i)now_.jail[i]=at[i],now_.key[i]=key[i];told=0;motor.cnr_arena(at.x,at.y,at.z,key.x,key.y,key.z);
+            // A map somebody made with the builder comes first.
+            glm::vec3 jail=at;if(const auto v=build::marked(build::Kind::jail);!v.empty())jail=v.front();if(const auto v=build::marked(build::Kind::key);!v.empty())key=v.front();
+            for(int i=0;i<3;++i)now_.jail[i]=jail[i],now_.key[i]=key[i];told=0;motor.cnr_arena(jail.x,jail.y,jail.z,key.x,key.y,key.z);
         }
         if(rules::active_round(s.phase)&&now-told>=1000&&motor.share_send(encode(h,now_)))told=now;
         if(s.phase!=rules::Phase::intermission)over_at=0;else if(!over_at)over_at=now+8000;else if(now>=over_at){over_at=0;(void)motor.cnr_start_match();}
@@ -44,7 +46,10 @@ inline void step(mo::Runtime& motor,const Header& h,SW* sw,U8 self,U64 now){
     // Police play as Carmelita where the game has her; afterwards everyone is themselves again.
     if(looks::guests){if(on&&m->team==rules::Team::cops){if(looked<0){looked=looks::wanted;if(!looks::wanted)looks::wanted=looks::police;}}else if(looked>=0){looks::wanted=looked;looked=-1;}}
     if(!on||!me||!st||now_.round!=s.round_id)return;const auto jail=vec(now_.jail);
-    if(!held){held=true;waits=at;if(glm::length(at-jail)>3000.f){const float a=float(self)*.8f;waits=jail+glm::vec3(std::cos(a)*230.f,std::sin(a)*230.f,30.f);put(me,waits);}}
+    if(!held){held=true;waits=at;const auto own=build::marked(m->team==rules::Team::cops?build::Kind::police:build::Kind::robbers);
+        if(!own.empty()){int n=0,mine=0;for(unsigned i=0;i<rules::max_players;++i)if(s.members[i].connected&&s.members[i].team==m->team){if(i==self)mine=n;++n;}   // each their own place, or side by side
+            const int ring_=mine/int(own.size());waits=own[std::size_t(mine)%own.size()]+(ring_?glm::vec3(std::cos(float(mine))*90.f,std::sin(float(mine))*90.f,0.f):glm::vec3(0));put(me,waits);std::fprintf(stderr,"[Cops] starts at a marked place %d of %zu\n",mine,own.size());}
+        else if(glm::length(at-jail)>3000.f){const float a=float(self)*.8f;waits=jail+glm::vec3(std::cos(a)*230.f,std::sin(a)*230.f,30.f);put(me,waits);}}
     if(s.phase==rules::Phase::countdown&&m->team==rules::Team::cops&&glm::length(glm::vec2(at-waits))>60.f)put(me,waits+glm::vec3(0,0,5));
     if(m->jailed&&(glm::length(glm::vec2(at-jail))>ring-35.f||std::fabs(at.z-jail.z)>260.f)){const float a=float(self)*.8f;put(me,jail+glm::vec3(std::cos(a)*60.f,std::sin(a)*60.f,20.f));}
 }

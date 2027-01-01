@@ -125,7 +125,7 @@ inline void pose(){
     if(!kept.empty())back();own_canes=false;
     ALO* a=dynamic_cast<ALO*>(g_psw?PloPoCurrent(g_psw):nullptr);if(!a||(a->Cid()!=COOPCID(0x35)&&a->Cid()!=COOPCID(0x36)&&a->Cid()!=COOPCID(0x37)))return;
     const bool sly=a->Cid()==COOPCID(0x35);float t=0;bool left=false;int kind=sly?OpenDualPoseKind(&t,&left):-1;static float last=0;const float dt=std::clamp(g_clock.tReal-last,0.f,.1f);last=g_clock.tReal;const bool canes=kind>=0;if(!canes)kind=none;
-    static emote::Shape shown;static float act=0;const int doing=emote::now;if(doing)shown=emote::at(doing,emote::since);act=std::clamp(act+(doing?dt/.18f:-dt/.22f),0.f,1.f);if(!canes&&act<=0)return;
+    static emote::Shape shown;static float act=0;static bool arms=false;const int doing=emote::carrying?int(emote::hold):emote::now;if(doing)arms=emote::carrying,shown=emote::at(doing,emote::since);act=std::clamp(act+(doing?dt/.18f:-dt/.22f),0.f,1.f);if(!canes&&act<=0)return;
     static const bool show=std::getenv("S2COOP_DUALSHOW")!=nullptr;   // tests: the clips held still, one picture after the other
     if(show){static constexpr std::pair<int,float> all[]={{none,0},{torpedo_,.1f},{torpedo_,.2f},{torpedo_,.3f},{torpedo_,.4f},{torpedo_,.5f},{torpedo_,.6f},{blow_,.05f},{blow_,.1f},{blow_,.15f},{blow_,.2f},{blow_,.25f},{blow_,.35f},{turn_,.1f},{turn_,.2f},{turn_,.3f},{turn_,.4f},{turn_,.5f}};
         const int i=std::clamp(int((g_clock.tReal-3.f)/.2f),0,int(std::size(all))*2-1);kind=all[i%std::size(all)].first;t=all[i%std::size(all)].second;left=i>=int(std::size(all));}
@@ -139,7 +139,10 @@ inline void pose(){
         const M4 g=rig.root->matWorld,inv=glm::inverse(g);Pose now,next;for(const auto& [x,r]:rig.rest)now.emplace(x,inv*x->matWorld);next=now;
         if(in>0&&fits)for(const auto& [x,m]:figure(cur,at_,now))if(const auto q=next.find(x);q!=next.end())q->second=mix(q->second,m,ease(in));
         if(flip_>0){M4 f(1.f);f[1][1]=-1.f;const Pose p=next;for(const auto& [x,r]:rig.rest)if(const auto q=rig.partner.find(x);q!=rig.partner.end())next[x]=mix(p.at(x),f*p.at(q->second)*glm::inverse(rig.rest[q->second])*f*r,ease(flip_));}
-        if(act>0){Pose p;if(emote_figure(shown,p,a->Cid()))for(const auto& [x,m]:p)if(const auto q=next.find(x);q!=next.end())q->second=mix(q->second,m,ease(act));}
+        if(act>0){Pose p;if(emote_figure(shown,p,a->Cid())){
+            if(arms){   // the arms alone, on the chest as the game moves it
+                const Body b=body_of(a->Cid());const XF *c=joint_(b.chest),*l=joint_(b.upper),*r=joint_(b.upper,true);Pose only;if(c&&l&&r&&now.count(c)&&p.count(c)){const M4 by=now.at(c)*glm::inverse(p.at(c));for(const auto& [x,m]:p)if(under(x,l)||under(x,r))only.emplace(x,by*m);}p.swap(only);}
+            for(const auto& [x,m]:p)if(const auto q=next.find(x);q!=next.end())q->second=mix(q->second,m,ease(act));}}
         // Sly's joints, then whatever hangs from a moved joint, on him and on the things he wears
         std::unordered_set<const XF*> moved;
         const auto set=[&](XF* x,const M4& w){kept.emplace_back(x,x->matWorld);x->matWorld=w;moved.insert(x);};

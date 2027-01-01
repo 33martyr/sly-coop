@@ -1181,6 +1181,15 @@
 +
 @@ -299,0 +302 @@
 +            if (OpenShareWatched(slot.plo)) continue;   // (co-op) a friend is with this guard: not taken away for a new one
+@@ -750,0 +754,8 @@
++
++// (co-op) the guards this map can bring out, for the object builder (coop-shared/build.hpp)
++void OpenSpawnProxies(std::vector<LO*>& out)
++{
++    for (auto& [plo, sp] : s_mpspawner)
++        for (LO* p : sp.aproxy)
++            if (p && std::find(out.begin(), out.end(), p) == out.end()) out.push_back(p);
++}
 --- a/Sly2-Release/task.cpp
 +++ b/Sly2-Release/task.cpp
 @@ -5,0 +6 @@

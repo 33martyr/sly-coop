@@ -15,7 +15,7 @@
 namespace slycoop::share {
 using U8=std::uint8_t;using U16=std::uint16_t;using U32=std::uint32_t;using U64=std::uint64_t;using I32=std::int32_t;
 using Bytes=std::vector<U8>;
-inline constexpr unsigned max_slots=8,max_guards=40,max_tasks=1200,max_bytes=8192;inline constexpr U8 last_type=20;   // the highest message number in use
+inline constexpr unsigned max_slots=8,max_guards=40,max_tasks=1200,max_bytes=8192;inline constexpr U8 last_type=22;   // the highest message number in use
 inline bool enabled()noexcept{static const bool on=[]{const char* v=std::getenv("S2COOP_SHARE");return !(v&&v[0]=='0'&&!v[1]);}();return on;}
 enum class Type:U8{clues=1,guards=2,tasks=3,task_done=4,hero=5,life=6,hit=7,look=8};
 struct Header{Type type{};U8 origin{};U32 world{},epoch{};bool operator==(const Header&)const=default;};

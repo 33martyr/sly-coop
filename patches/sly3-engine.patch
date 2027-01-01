@@ -748,7 +748,7 @@ index b34acbd..1a0ee7b 100644
 @@ -1292,0 +1294 @@ ALO* PaloAcceptContact(CTMSG* pctm)
 +        if (!OpenShareBodyHit(pso, pctm)) return nullptr;   // (co-op) a friend's body: only a player's own hit counts
 diff --git a/Sly3-Release/spawner.cpp b/Sly3-Release/spawner.cpp
-index c434315..a3ff674 100644
+index c434315..362fab5 100644
 --- a/Sly3-Release/spawner.cpp
 +++ b/Sly3-Release/spawner.cpp
 @@ -35,0 +36 @@ int NRandom();                                  // xfmath.h (0x11D3C0)
@@ -758,3 +758,12 @@ index c434315..a3ff674 100644
 +            if (8.0f < g_clock.t - slot.tTime && !OpenShareWatched(slot.plo)) ReleaseSlot(sp, slot, 0, false);   // (co-op: a friend is with it)
 @@ -328,0 +330 @@ SLOT* PslotChoose(SPAWNER& sp, const LO* ploExcept)
 +            if (OpenShareWatched(slot.plo)) continue;   // (co-op) a friend is with this guard: not taken away for a new one
+@@ -787,0 +790,8 @@ const std::vector<SOE*>& ApsoeOccluders()
++
++// (co-op) the guards this map can bring out, for the object builder (coop-shared/build.hpp)
++void OpenSpawnProxies(std::vector<LO*>& out)
++{
++    for (auto& [plo, sp] : s_mpspawner)
++        for (LO* p : sp.aproxy)
++            if (p && std::find(out.begin(), out.end(), p) == out.end()) out.push_back(p);
++}

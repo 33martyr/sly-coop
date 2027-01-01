@@ -16,6 +16,7 @@
 #include "media.hpp"
 #include "aura.hpp"
 #include "chat.hpp"
+#include "toss_wire.hpp"
 #include "cops.hpp"
 #include "save.hpp"
 #include "dual.hpp"
@@ -191,6 +192,7 @@ class Runtime {
             g.hp=std::int16_t(std::clamp(pg->n33C,-32000,32000));g.pocket=U8(std::clamp(PocketOf(e.lo).i,0,8));
             g.flags=U8((pg->f330?knocked_out:0)|(pg->plo38C?engaged:0)|(e.spawned?spawned:0));
             if(pg->f330){
+                if(!e.dead&&pg->n33C<=0)card::more(card::mine.guards);   // (one that drowns by itself is nobody's)
                 e.dead=true;
                 if(auto* hit=static_cast<JOBHIT*>(PjobFind(pg,0xA3))){g.ko_bit=U8(hit->hit.kind?std::countr_zero(hit->hit.kind):0);g.ko_x=hit->hit.vec.x;g.ko_y=hit->hit.vec.y;}
             }
@@ -324,7 +326,7 @@ class Runtime {
     void step_hero(mo::Runtime& motor,SW* sw,const Header* h,U64 now){
         ++steps_;LO* cur=PloPoCurrent(sw);const int cid=cur?cur->Cid():0;const bool hero=cid>=COOPCID(0x35)&&cid<=COOPCID(0x37);
         if(static const char* t=std::getenv("S2COOP_TESTEMOTE");t)for(const char* q=t;*q;){unsigned k=0,at=0;if(std::sscanf(q,"%u@%u",&k,&at)==2&&at==steps_)emote::play(int(k));while(*q&&*q!=';')++q;if(*q)++q;}   // tests
-        if(emote::now){auto* who=dynamic_cast<ALO*>(cur);const glm::vec3 go=who?VelAloPos(who):glm::vec3(0);const int was=emote::now;emote::step(g_clock.dt,!hero||!who||std::hypot(go.x,go.y)>40.f||std::fabs(go.z)>140.f);if(was&&!emote::now)std::fprintf(stderr,"[Emote] %s over\n",emote::names[was]);}
+        if(emote::now){auto* who=dynamic_cast<ALO*>(cur);const glm::vec3 go=who?VelAloPos(who):glm::vec3(0);const int was=emote::now;emote::step(g_clock.dt,held_<0&&(!hero||!who||std::hypot(go.x,go.y)>40.f||std::fabs(go.z)>140.f));if(was&&!emote::now)std::fprintf(stderr,"[Emote] %s over\n",emote::names[was]);}
         if(static const char* test=std::getenv("S2COOP_BECOME");test&&hero)   // tests: "OID@STEP;..."
             for(const char* q=test;q;q=std::strchr(q,';')?std::strchr(q,';')+1:nullptr){int oid=0;unsigned at=0;
                 if(std::sscanf(q,"%d@%u",&oid,&at)==2&&at==steps_){const bool ok=become(sw,oid);std::fprintf(stderr,"[Share] becomes %d: %d\n",oid,int(ok));return;}}
@@ -616,6 +618,7 @@ public:
         fight::pad();
         button_=(g_joyps2.grfbtn&0x20)!=0&&(g_grfjoyt&2);
         if(near_>=0&&button_)SetJoyPs2BtnHandled(&g_joyps2,0x20);
+        else if(carry_>=0||lift_>=0){static bool held=false;if(button_&&!held)tossed_=true;held=button_;if(button_)SetJoyPs2BtnHandled(&g_joyps2,0x20);}
         else if(media::near_>=0&&!build::open){static bool held=false;if(button_&&!held)media::asked=media::near_;held=button_;if(button_)SetJoyPs2BtnHandled(&g_joyps2,0x20);}   // the DJ table, a TV, the mirror
     }
     bool fallen(ACTOR* a){
@@ -662,6 +665,8 @@ public:
     void draw(const CAMERA& view,int width,int height){
         if(sw_==g_psw||buildSw_==g_psw)if(!FMenuShown()&&width>0&&height>0){bool lights=build::open;for(const auto& [id,b]:build::list)lights|=b.o.kind==build::Kind::light;if(lights&&g_display.uiScale.x>0&&g_display.uiScale.y>0){build::glow(view,[](const glm::vec3& a,const glm::vec3& b){return clear_way(a,b);});g_hud.Flush(width,height);}aura::draw(view,mo::bus::steady_ms(),[](const glm::vec3& a,const glm::vec3& b){return clear_way(a,b);});g_hud.Flush(width,height);build::text(width,height,mo::bus::steady_ms());if(!looks::dressing)media::text(width,height,mo::bus::steady_ms());}
         if(!sw_||sw_!=g_psw||!motor_||still()||FMenuShown()||width<1||height<1||g_display.uiScale.x<=0||g_display.uiScale.y<=0)return;
+        if(card::show)draw_card(width,height);
+        draw_toss(width,height);
         if(emote::list&&g_clock.tReal>emote::list_until)emote::list=false;
         if(emote::list){g_hud.Begin();panel(24.f,118.f,150.f,286.f,{12,16,30,100});text("EMOTES",87.f,124.f,12.f,col(255,200,60));for(int n=1;n<=emote::last;++n)text(std::to_string(n)+"  "+emote::names[n],87.f,126.f+15.f*float(n),11.f,n==emote::chosen?col(120,200,255):col(128,128,128));text("G: again",87.f,273.f,9.f,col(110,110,110));g_hud.Flush(width,height);}
         cops::draw(motor_->cnr_snapshot(),self_,view,width,height,mo::bus::steady_ms(),[](const glm::vec3& a,const glm::vec3& b){return clear_way(a,b);});
@@ -745,11 +750,80 @@ public:
     }
     mutable std::array<std::pair<glm::vec3,U64>,max_slots> lastSeen_{};
     void before_world(){build::reset(nullptr,true);buildSw_=nullptr;unbind(true);}   // before the engine destroys the old world
-    bool tipped_{};
+    // ---- Murray lifts Bentley ----
+    int lift_{-1},carry_{-1};bool tossed_{};U64 carryAt_{},liftSent_{};U16 tossSerial_{};int held_{-1};U64 heldUntil_{},heldAt_{},deafUntil_{};std::array<U16,max_slots> tossSeen_{};
+    void say_toss(mo::Runtime& motor,const Header& h,unsigned to,toss::What w,float yaw=0){if(!++tossSerial_)++tossSerial_;for(int n=w==toss::What::lift?1:3;n>0;--n)(void)motor.share_send(toss::encode(h,{U8(to),w,tossSerial_,yaw}));}
+    void receive_toss(const toss::Toss& t,U8 from,U64 now){
+        if(from==self_||from>=max_slots||t.serial==tossSeen_[from])return;if(t.what!=toss::What::lift)tossSeen_[from]=t.serial;LO* me=PloPoCurrent(sw_);STEP* st=me?PstepFromLo(me):nullptr;
+        if(t.what==toss::What::down){if(carry_==int(from)){carry_=-1;std::fprintf(stderr,"[Toss] slot=%u jumps off\n",from);}return;}
+        if(!st||me->Cid()!=COOPCID(0x37)||rescue_.lying()||still()||NPoEnabled(me)!=1||now<deafUntil_)return;
+        const auto o=peer_pos(*motor_,from);if(!o||heroes_[from]!=COOPCID(0x36))return;
+        if(t.what==toss::What::lift){if(held_<0&&dist(*o,PosLoWorld(me))>420.f)return;if(held_<0){held_=from;heldAt_=now;
+#if !COOP_SLY3
+                emote::play(emote::sit);
+#endif
+                std::fprintf(stderr,"[Toss] lifted by slot=%u\n",from);}if(held_==int(from))heldUntil_=now+700;return;}
+        if(held_!=int(from))return;held_=-1;emote::stop();deafUntil_=now+900;const glm::vec3 v(std::cos(t.yaw)*1250.f,std::sin(t.yaw)*1250.f,1050.f);SetAloVelocityTo(st->palo,v);flyUntil_=now+450;fly_=v;landBy_=now+8000;stillAt_=0;ground_=*o;
+        std::fprintf(stderr,"[Toss] thrown by slot=%u from %.0f %.0f %.0f\n",from,PosLoWorld(me).x,PosLoWorld(me).y,PosLoWorld(me).z);
+    }
+    U64 flyUntil_{},landBy_{},stillAt_{};glm::vec3 fly_{0.f},ground_{0.f},rest_{0.f};
+    // A throw into pipes or a ceiling can wedge him in the air, where no button helps: back to where Murray stood.
+    void step_landing(STEP* st,const glm::vec3& at,U64 now){
+        if(!landBy_)return;if(now>landBy_||held_>=0){landBy_=0;return;}
+        if(!stillAt_||dist(at,rest_)>4.f){rest_=at;stillAt_=now;return;}if(now-stillAt_<900)return;
+        const bool floor=st->pxpFloor!=nullptr;std::fprintf(stderr,"[Toss] rests at %.0f %.0f %.0f floor=%d\n",at.x,at.y,at.z,int(floor));landBy_=0;
+        if(!floor){cops::put(st->palo,ground_+glm::vec3(0,0,20));std::fprintf(stderr,"[Toss] was stuck in the air, back to the ground\n");}
+    }
+    void step_toss(mo::Runtime& motor,SW* sw,const Header& h,U64 now){
+        LO* me=PloPoCurrent(sw);STEP* st=me?PstepFromLo(me):nullptr;const int cid=me?int(me->Cid()):0;const bool can=st&&NPoEnabled(me)==1&&!rescue_.lying()&&!still();
+        if(static const char* t=std::getenv("S2COOP_TESTTOSS");t&&me)for(const char* q=t;q;q=std::strchr(q,';')?std::strchr(q,';')+1:nullptr){char what[12]{};unsigned at=0;   // tests: "beside@STEP;press@STEP"
+            if(std::sscanf(q,"%11[a-z]@%u",what,&at)==2&&at==steps_){float x=0,y=0,z=0;if(what[0]=='w'&&std::getenv("S2COOP_TESTPUT")&&std::sscanf(std::getenv("S2COOP_TESTPUT"),"%f,%f,%f",&x,&y,&z)==3){ground_=PosLoWorld(me);cops::put(me,{x,y,z});landBy_=now+8000;stillAt_=0;if(const char* w=std::getenv("S2COOP_TESTYAW");w&&st){const float y_=float(std::atof(w));fly_={std::cos(y_)*1250.f,std::sin(y_)*1250.f,1050.f};SetAloVelocityTo(st->palo,fly_);flyUntil_=now+450;}}else if(what[0]=='b'){if(const auto o=peer_pos(motor,U8(self_?0:1)))cops::put(me,*o+glm::vec3(90,0,10));}else tossed_=true;}}
+        // Bentley's side: on Murray's hands until thrown, let down, or off with a jump
+        if(held_>=0){
+            const auto o=peer_pos(motor,U8(held_));const bool off=(g_grfjoyt&2)&&(g_joyps2.grfbtn&0x40)&&now-heldAt_>400;
+            if(!can||!o||now>heldUntil_||off){std::fprintf(stderr,"[Toss] free again\n");if(off){say_toss(motor,h,unsigned(held_),toss::What::down);deafUntil_=now+1500;if(st)SetAloVelocityTo(st->palo,glm::vec3(0,0,600));}held_=-1;emote::stop();}
+            else{const float u=std::min(1.f,float(now-heldAt_)*.001f/.25f);const auto was=PosLoWorld(me),to=*o+glm::vec3(0,0,175.f);SetStepPos(st,was+(to-was)*std::max(.2f,u));SetAloVelocityTo(st->palo,glm::vec3(0));}
+        }else if(now<flyUntil_&&can&&!st->pxpFloor){auto v=VelAloPos(st->palo);SetAloVelocityTo(st->palo,glm::vec3(fly_.x,fly_.y,v.z));}   // the first moment belongs to the throw, not to the stick
+        // Murray's side
+        lift_=-1;const bool strong=can&&cid==COOPCID(0x36);
+        if(carry_>=0){
+            const auto o=peer_pos(motor,U8(carry_));const bool lost=!o||!me||heroes_[unsigned(carry_)]!=COOPCID(0x37)||(now-carryAt_>900&&dist(*o,PosLoWorld(me))>420.f);
+            if(!strong||lost){std::fprintf(stderr,"[Toss] lets slot=%d go\n",carry_);say_toss(motor,h,unsigned(carry_),toss::What::down);carry_=-1;}
+            else if(tossed_&&now-carryAt_>350){const auto* r=things::root_of(static_cast<ALO*>(me));const auto x=r?glm::vec3(r->matWorld[0]):glm::vec3(1,0,0);std::fprintf(stderr,"[Toss] throws slot=%d\n",carry_);say_toss(motor,h,unsigned(carry_),toss::What::thrown,std::atan2(x.y,x.x));carry_=-1;carryAt_=now;}
+            else if(now-liftSent_>=120){liftSent_=now;say_toss(motor,h,unsigned(carry_),toss::What::lift);}
+        }else if(strong&&st->pxpFloor&&now-carryAt_>700){
+            float best=170.f;for(unsigned s=0;s<max_slots;++s)if(s!=self_&&heroes_[s]==COOPCID(0x37)&&lives_[s].state==Stand::up)if(const auto o=peer_pos(motor,U8(s));o&&std::fabs(o->z-PosLoWorld(me).z)<120.f)if(const float d=dist(*o,PosLoWorld(me));d<best)best=d,lift_=int(s);
+            if(lift_>=0&&tossed_){carry_=lift_;lift_=-1;carryAt_=now;liftSent_=0;std::fprintf(stderr,"[Toss] lifts slot=%d\n",carry_);}
+        }
+        if(st)step_landing(st,PosLoWorld(me),now);
+        tossed_=false;emote::carrying=carry_>=0;
+    }
+    void draw_toss(int w,int h){
+        const char* s=carry_>=0?"CIRCLE: THROW":lift_>=0?"CIRCLE: LIFT BENTLEY":held_>=0?"CROSS: JUMP OFF":nullptr;if(!s)return;
+        g_hud.Begin();text(s,320.f,344.f,13.f,col(128,128,128));g_hud.Flush(w,h);
+    }
+    bool tipped_{};U64 cardAt_{};card::Card cardSent_{};U32 fell_{};
+    void step_card(mo::Runtime& motor,const Header& h,U64 now){
+        if(const Life& me=rescue_.me();me.state==Stand::down&&me.episode!=fell_){fell_=me.episode;card::more(card::mine.falls);}
+        card::all[self_]=card::mine;
+        if((card::mine!=cardSent_&&now-cardAt_>=500)||now-cardAt_>=4000)if(motor.share_send(card::encode(h,card::mine))){cardSent_=card::mine;cardAt_=now;}
+        if(static const bool t=std::getenv("S2COOP_TESTCARD")!=nullptr;t){card::show=true;if(steps_%120==0)for(unsigned s=0;s<max_slots;++s)if(chat::room.here[s])std::fprintf(stderr,"[Card] self=%u slot=%u %s: guards=%u friends=%u falls=%u\n",self_,s,who(s),card::all[s].guards,card::beaten(s,chat::room.here),card::all[s].falls);}   // tests
+    }
+    const char* who(unsigned s)const{const int h=hero_of(s);return h==COOPCID(0x36)?"Murray":h==COOPCID(0x37)?"Bentley":h>=0x65?"A guard":h>=0x61?"Carmelita":"Sly";}
+    void draw_card(int width,int height){
+        const auto& r=chat::room;int n=0;for(bool b:r.here)n+=b;const float y0=128.f,y1=y0+50.f+18.f*float(n);
+        g_hud.Begin();panel(110.f,y0,530.f,y1,{10,14,30,112});panel(110.f,y0,530.f,y0+2.f,col(255,200,60));
+        static constexpr float x[]={190.f,290.f,370.f,440.f,502.f};static constexpr const char* head[]={"PLAYER","PLAYS AS","GUARDS","FRIENDS","FALLS"};
+        for(int i=0;i<5;++i)text(head[i],x[i],y0+12.f,10.f,col(255,200,60));
+        float y=y0+34.f;for(unsigned s=0;s<max_slots;++s)if(r.here[s]){const auto c=s==self_?col(120,200,255):col(128,128,128);
+            const std::string row[]={r.name(s),who(s),std::to_string(card::all[s].guards),std::to_string(card::beaten(s,r.here)),std::to_string(card::all[s].falls)};
+            for(int i=0;i<5;++i)text(row[i],x[i],y,11.f,c);y+=18.f;}
+        g_hud.Flush(width,height);
+    }
     void step_chat(mo::Runtime& motor,const slycoop::bus05469::SessionContext& c,const Header& h,U64 now){
         auto& r=chat::room;std::array<bool,max_slots> here{};for(unsigned s=0;s<max_slots;++s)here[s]=bool(c.peers[s]);
         // A newcomer's name arrives a moment after them: wait for it, a second at most.
-        if(here!=r.here){if(!joinAt_)joinAt_=now;bool named=true;for(unsigned s=0;s<max_slots;++s)named&=!here[s]||s==self_||!r.names[s].empty();for(unsigned s=0;s<max_slots;++s){if(here[s]&&!r.here[s])things::tell_at=now+2500,build::sync_at=now+2500;if(!here[s])things::left(s);}if(named||now-joinAt_>1500||!r.scoped){r.roster(here,self_,now);joinAt_=0;}}else joinAt_=0;
+        if(here!=r.here){if(!joinAt_)joinAt_=now;bool named=true;for(unsigned s=0;s<max_slots;++s)named&=!here[s]||s==self_||!r.names[s].empty();for(unsigned s=0;s<max_slots;++s){if(here[s]&&!r.here[s])things::tell_at=now+2500,build::sync_at=now+2500;if(!here[s]){things::left(s);card::left(s);}}if(named||now-joinAt_>1500||!r.scoped){r.roster(here,self_,now);joinAt_=0;}}else joinAt_=0;
         if(r.mine.empty()){const char* n=std::getenv("S2COOP_NAME");r.mine=chat::clean(n?n:"",chat::max_name);if(r.mine.empty())r.mine="Player "+std::to_string(self_+1);}
         r.names[self_]=r.mine;
         // One tip for whoever has just joined
@@ -802,6 +876,7 @@ public:
         const glm::vec3 d(g_cm.mat[0]);const float l=std::hypot(d.x,d.y);
         if(static const char* t=std::getenv("S2COOP_TESTBUILD");t){static unsigned alone=0;++alone;build::test(t,in?steps_:alone);}
         build::floor_at=[](const glm::vec3& q){const auto a=q+glm::vec3(0,0,30.f);const float k=clear_way(a,a-glm::vec3(0,0,900.f));return k>=1.f?q.z-75.f:a.z-900.f*k;};
+        build::ours=[](const LO* lo){if(!current)return true;const auto i=current->byLo_.find(lo);return i==current->byLo_.end()||current->guards_[i->second].owner==current->self_;};
         LO* p=PloPoCurrent(sw);build::step(in?&motor:nullptr,in?&h:nullptr,sw,p&&!g_transition.fPending?p:nullptr,l>.01f?glm::vec3(d.x/l,d.y/l,0):glm::vec3(1,0,0),mo::bus::steady_ms(),!build::self);
         step_auras(motor,sw,p,in?c:nullptr);
         if(layoutAt_&&p&&!g_transition.fPending&&!--layoutAt_&&build::list.empty()&&(in?!build::self:!motor.has_room()))build::bring(mo::bus::steady_ms(),false);
@@ -863,16 +938,18 @@ public:
             else if(U8(g->type)==things::burst_type){if(auto v=things::burst(m.data)){if(!self_)(void)motor.share_relay(g->origin,m.data);things::receive(*v);}}
             else if(U8(g->type)==loot::picked_type){if(auto v=loot::picked(m.data)){if(!self_)(void)motor.share_relay(g->origin,m.data);loot::receive(*v);}}
             else if(U8(g->type)==chat::type){if(auto v=chat::decode(m.data)){if(!self_)(void)motor.share_relay(g->origin,m.data);if(v->kind==chat::Kind::say)std::fprintf(stderr,"[Chat] slot=%u says %zu letters\n",g->origin,v->text.size());chat::room.receive(*v,g->origin,now);}}
+            else if(U8(g->type)==toss::type){if(auto v=toss::decode(m.data)){if(!self_&&v->target)(void)motor.share_relay(g->origin,m.data);if(v->target==self_)receive_toss(*v,g->origin,now);}}
+            else if(U8(g->type)==card::type){if(auto v=card::decode(m.data);v&&g->origin!=self_){card::all[g->origin]=*v;if(!self_)(void)motor.share_relay(g->origin,m.data);}}
             else if(U8(g->type)==lead::type){if(auto v=lead::ahead(m.data);v&&(v->kind!=2||!g->origin))receive_ahead(*v,now);}
             else if(g->type==Type::task_done){if(auto v=task_done(m.data);v&&OpenShareProgress())receive_done(*v,g->origin,now);}
         }
         if(const auto me=looks::own();lookSent_!=me||now-lookAt_>=3000)if(motor.share_send(looks::encode(h,me))){lookSent_=me;lookAt_=now;}
-        step_chat(motor,*c,h,now);
+        step_chat(motor,*c,h,now);step_card(motor,h,now);
         loot::self=self_;loot::active=true;loot::send(motor,h);things::active=true;things::test(steps_,PloPoCurrent(sw));things::send(motor,h,player,now,!self_);
         fight::test_step();fight::aim([](const glm::vec3& a,const glm::vec3& b){return clear_way(a,b)>=1.f;});if(!self_)for(const auto& v:fight::waiting)cops::hit_seen(motor,0,v.target);fight::send(motor,h);cops::step(motor,h,sw,self_,now);
         if(static const char* t=std::getenv("S2COOP_TESTCNR");t)for(const char* q=t;q;q=std::strchr(q,';')?std::strchr(q,';')+1:nullptr){char what[16]{};unsigned at=0;   // tests: "cops@STEP;robbers@STEP;start@STEP"
             if(std::sscanf(q,"%15[a-z]@%u",what,&at)==2&&at==steps_){const std::string w=what;LO* p=PloPoCurrent(sw);const bool ok=w=="key"||w=="jail"?(p&&cops::now_.round?(cops::put(p,(w=="key"?cops::vec(cops::now_.key):cops::vec(cops::now_.jail)+glm::vec3(210,0,0))),true):false):w=="start"?motor.cnr_start_match():w=="stop"?(motor.cnr_stop_match(),true):motor.cnr_set_team(w=="cops"?cops::rules::Team::cops:cops::rules::Team::robbers);std::fprintf(stderr,"[Cops] test %s: %d\n",what,int(ok));}}
-        step_cast(sw,now);step_stuck(sw,now);step_hero(motor,sw,&h,now);step_rescue(sw,c,&h,now);step_guards(motor,*c,h,now);
+        step_cast(sw,now);step_stuck(sw,now);step_hero(motor,sw,&h,now);step_rescue(sw,c,&h,now);step_toss(motor,sw,h,now);step_guards(motor,*c,h,now);
 #if !COOP_SLY3
         step_clues(motor,h,now);
 #endif

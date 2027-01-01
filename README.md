@@ -17,10 +17,11 @@ It adds co-op to [SafeHouse](https://github.com/FridiNaTor1/SafeHouse). **You ne
 - Missions together; help a friend up when they fall
 - Play as Sly, Bentley, Murray, Carmelita, or one of many guards and bosses, each with their own colours
 - Your co-op progress is kept when you close the game
-- PvP that the host can switch off, and Cops and Robbers with a jail and a key
+- PvP that the host can switch off, and Cops and Robbers with a jail and a key, also on maps you mark yourself
+- Murray can lift and throw a friend who plays Bentley
 - Dual canes for Sly in both games, and nine emotes
 - Belt emblems, masks and effects, drawn for this mod
-- Object builder: place, resize and light things for everyone to see; also a DJ table, TVs with the game's own films, and a mirror to change your look
+- Object builder: place, resize and light things for everyone to see, and bring out guards; also a DJ table, TVs with the game's own films, and a mirror to change your look
 - One code to join, over the home network or the internet
 - A list of open rooms for those who want to play with anybody; off unless the host turns it on
 - Chat, and a host who can remove or ban players
@@ -36,6 +37,7 @@ It adds co-op to [SafeHouse](https://github.com/FridiNaTor1/SafeHouse). **You ne
 | F4 | Room menu: players, options, clothes, Cops and Robbers |
 | T | Chat |
 | G | Emotes |
+| Tab (hold) | Player card |
 | End | Object builder |
 | F10 | SafeHouse's debug menu, when switched on in the launcher's Game options (F1 is then a free camera) |
 

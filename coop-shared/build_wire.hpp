@@ -10,8 +10,11 @@
 namespace slycoop::build {
 using namespace slycoop::share;
 inline constexpr U8 put_type=15,drop_type=16;inline constexpr unsigned max_put=40,max_objects=200;
-enum class Kind:U8{object,bounce,teleporter,light,dj,tv,mirror};inline constexpr unsigned kinds=7;inline bool own_shape(Kind k){return k>=Kind::dj;}   // drawn by us, the same in every map
-inline constexpr const char* kind_names[]={"Object","Bouncy object","Teleporter","Light","DJ table","TV","Mirror"};
+enum class Kind:U8{object,bounce,teleporter,light,dj,tv,mirror,jail,key,police,robbers};inline constexpr unsigned kinds=11;inline bool mark(Kind k){return k>=Kind::jail&&unsigned(k)<kinds;}   // places for Cops and Robbers: seen only while building
+inline bool own_shape(Kind k){return k>=Kind::dj&&k<Kind::jail;}   // drawn by us, the same in every map
+inline constexpr const char* kind_names[]={"Object","Bouncy object","Teleporter","Light","DJ table","TV","Mirror","Cops and Robbers: jail","Cops and Robbers: key","Cops and Robbers: police start","Cops and Robbers: robbers start","Guard"};
+// A guard is not a thing of the layout: once placed it lives, walks and is shared like every other guard. Never sent from here.
+inline constexpr unsigned choices_of_kind=kinds+1;inline constexpr Kind guard_kind=Kind(kinds);
 inline constexpr float min_size=.2f,max_size=5.f,min_bounce=.25f,max_bounce=4.f;inline constexpr float pi=3.14159265f;
 struct Id{U8 owner{};U16 serial{};auto operator<=>(const Id&)const=default;};
 struct Object{Id id;Kind kind{};I32 oid{};float p[3]{},yaw{},size=1,value=1;U8 rgb[3]{255,255,255};bool operator==(const Object&)const=default;};   // value: bounce height, or the teleporter's number
