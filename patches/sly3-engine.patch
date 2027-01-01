@@ -220,7 +220,7 @@ index 30cb8d7..dceabb4 100644
 @@ -1101,0 +1103 @@ void UpdateGuard(GUARD* pg)
 +    if (OpenShareMirror(pg)) return;   // (co-op) another game runs it
 diff --git a/Sly3-Release/guardphys.cpp b/Sly3-Release/guardphys.cpp
-index 26b52ae..b1a33f5 100644
+index 26b52ae..507761b 100644
 --- a/Sly3-Release/guardphys.cpp
 +++ b/Sly3-Release/guardphys.cpp
 @@ -5,0 +6 @@
@@ -235,9 +235,9 @@ index 26b52ae..b1a33f5 100644
 @@ -189,0 +195,11 @@ bool FAcceptContactGuard(ALO* palo, CTMSG* pctm)
 +    // (co-op) the dual canes' quick blows wear a guard down without throwing it
 +    if (const int nBlow = OpenDualBlow(pctm->ploSender, palo); nBlow == -1) return false;
-+    else if (nBlow == 1 && pg->n33C > 2 && !pg->f29C)
++    else if ((nBlow == 1 || nBlow == 3) && pg->n33C > 2 && !pg->f29C)
 +    {
-+        pg->n33C -= 2;
++        pg->n33C -= nBlow == 3 ? 1 : 2;
 +        ::NoteGuardFlinch3(palo);
 +        if (LO* ploMe = PloPoCurrent(g_psw); ploMe && pg->pdet)
 +            if (DETENTRY* pe = PdetentryFind(pg->pdet, ploMe)) SetDetentryState(pg->pdet, pe, 1);

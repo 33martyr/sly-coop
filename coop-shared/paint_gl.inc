@@ -32,7 +32,16 @@ GLuint CoopPaintedTex(int slot, GLuint texOrig)
     std::string error;
     GLuint tex = texOrig;
     const BMP* pbmp = itSrc->second.pbmp;
-    if (pbmp && FDecodeTexture(pbmp, itSrc->second.pclut, rgba, error) && slycoop::paint::apply(st.who, st.look, rgba))
+    const bool fRead = pbmp && FDecodeTexture(pbmp, itSrc->second.pclut, rgba, error);
+    static const char* s_szDump = std::getenv("S2COOP_TEXDUMP");   // tests: every texture of a player, as a picture
+    if (s_szDump && fRead)
+        if (static int s_n = 0; std::FILE* pf = std::fopen((std::string(s_szDump) + "/" + std::to_string(int(st.who)) + "_" + std::to_string(s_n++) + ".ppm").c_str(), "wb"))
+        {
+            std::fprintf(pf, "P6 %d %d 255\n", int(pbmp->dx), int(pbmp->dy));
+            for (size_t i = 0; i + 3 < rgba.size(); i += 4) std::fwrite(&rgba[i], 1, 3, pf);
+            std::fclose(pf);
+        }
+    if (fRead && slycoop::paint::apply(st.who, st.look, rgba))
     {
         GLuint texNew = 0;
         if (const cane::draw::Packets* pk = PpacketsTex())

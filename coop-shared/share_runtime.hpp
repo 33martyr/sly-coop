@@ -323,6 +323,8 @@ class Runtime {
     }
     void step_hero(mo::Runtime& motor,SW* sw,const Header* h,U64 now){
         ++steps_;LO* cur=PloPoCurrent(sw);const int cid=cur?cur->Cid():0;const bool hero=cid>=COOPCID(0x35)&&cid<=COOPCID(0x37);
+        if(static const char* t=std::getenv("S2COOP_TESTEMOTE");t)for(const char* q=t;*q;){unsigned k=0,at=0;if(std::sscanf(q,"%u@%u",&k,&at)==2&&at==steps_)emote::play(int(k));while(*q&&*q!=';')++q;if(*q)++q;}   // tests
+        if(emote::now){auto* who=dynamic_cast<ALO*>(cur);const glm::vec3 go=who?VelAloPos(who):glm::vec3(0);const int was=emote::now;emote::step(g_clock.dt,!hero||!who||std::hypot(go.x,go.y)>40.f||std::fabs(go.z)>140.f);if(was&&!emote::now)std::fprintf(stderr,"[Emote] %s over\n",emote::names[was]);}
         if(static const char* test=std::getenv("S2COOP_BECOME");test&&hero)   // tests: "OID@STEP;..."
             for(const char* q=test;q;q=std::strchr(q,';')?std::strchr(q,';')+1:nullptr){int oid=0;unsigned at=0;
                 if(std::sscanf(q,"%d@%u",&oid,&at)==2&&at==steps_){const bool ok=become(sw,oid);std::fprintf(stderr,"[Share] becomes %d: %d\n",oid,int(ok));return;}}
@@ -660,6 +662,8 @@ public:
     void draw(const CAMERA& view,int width,int height){
         if(sw_==g_psw||buildSw_==g_psw)if(!FMenuShown()&&width>0&&height>0){bool lights=build::open;for(const auto& [id,b]:build::list)lights|=b.o.kind==build::Kind::light;if(lights&&g_display.uiScale.x>0&&g_display.uiScale.y>0){build::glow(view,[](const glm::vec3& a,const glm::vec3& b){return clear_way(a,b);});g_hud.Flush(width,height);}aura::draw(view,mo::bus::steady_ms(),[](const glm::vec3& a,const glm::vec3& b){return clear_way(a,b);});g_hud.Flush(width,height);build::text(width,height,mo::bus::steady_ms());if(!looks::dressing)media::text(width,height,mo::bus::steady_ms());}
         if(!sw_||sw_!=g_psw||!motor_||still()||FMenuShown()||width<1||height<1||g_display.uiScale.x<=0||g_display.uiScale.y<=0)return;
+        if(emote::list&&g_clock.tReal>emote::list_until)emote::list=false;
+        if(emote::list){g_hud.Begin();panel(24.f,118.f,150.f,286.f,{12,16,30,100});text("EMOTES",87.f,124.f,12.f,col(255,200,60));for(int n=1;n<=emote::last;++n)text(std::to_string(n)+"  "+emote::names[n],87.f,126.f+15.f*float(n),11.f,n==emote::chosen?col(120,200,255):col(128,128,128));text("G: again",87.f,273.f,9.f,col(110,110,110));g_hud.Flush(width,height);}
         cops::draw(motor_->cnr_snapshot(),self_,view,width,height,mo::bus::steady_ms(),[](const glm::vec3& a,const glm::vec3& b){return clear_way(a,b);});
         const Life& me=rescue_.me();const auto* c=motor_->context();if(!c)return;
         const auto f=friends(c,mo::bus::steady_ms());bool any=me.state!=Stand::up;
@@ -741,12 +745,16 @@ public:
     }
     mutable std::array<std::pair<glm::vec3,U64>,max_slots> lastSeen_{};
     void before_world(){build::reset(nullptr,true);buildSw_=nullptr;unbind(true);}   // before the engine destroys the old world
+    bool tipped_{};
     void step_chat(mo::Runtime& motor,const slycoop::bus05469::SessionContext& c,const Header& h,U64 now){
         auto& r=chat::room;std::array<bool,max_slots> here{};for(unsigned s=0;s<max_slots;++s)here[s]=bool(c.peers[s]);
         // A newcomer's name arrives a moment after them: wait for it, a second at most.
         if(here!=r.here){if(!joinAt_)joinAt_=now;bool named=true;for(unsigned s=0;s<max_slots;++s)named&=!here[s]||s==self_||!r.names[s].empty();for(unsigned s=0;s<max_slots;++s){if(here[s]&&!r.here[s])things::tell_at=now+2500,build::sync_at=now+2500;if(!here[s])things::left(s);}if(named||now-joinAt_>1500||!r.scoped){r.roster(here,self_,now);joinAt_=0;}}else joinAt_=0;
         if(r.mine.empty()){const char* n=std::getenv("S2COOP_NAME");r.mine=chat::clean(n?n:"",chat::max_name);if(r.mine.empty())r.mine="Player "+std::to_string(self_+1);}
         r.names[self_]=r.mine;
+        // One tip for whoever has just joined
+        if(self_&&r.scoped&&!tipped_&&joinAt_==0){tipped_=true;static constexpr const char* tips[]={"Tip: G shows the emotes. A number plays one, G again repeats it.","Tip: F4 opens the room menu: players, colours, options.","Tip: T is for chat. Up and Down show older lines.","Tip: a friend is down in a mission? Stand by them and hold Circle.","Tip: End opens the object builder. Everybody sees what you place.","Tip: three Squares and a Triangle with the dual canes: the spin.","Tip: in PvP, hold L2 to face the nearest friend.","Tip: every character has colours of their own: F4, Customize."};
+            r.add(tips[std::size_t(now/1000)%std::size(tips)],now);}
         slycoop::guard::host_name=r.mine;slycoop::guard::host_game=COOP_SLY3?3:2;   // what the room list shows
         if(now-r.told>=2000&&motor.share_send(chat::encode(h,{chat::Kind::name,1,r.mine})))r.told=now;
         if(static const char* t=std::getenv("S2COOP_TESTSAY");t&&steps_==600)r.out.push_back(chat::clean(t,chat::max_line));   // tests

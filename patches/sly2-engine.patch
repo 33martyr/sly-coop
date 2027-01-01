@@ -220,9 +220,9 @@
 +    {
 +        // (co-op) the dual canes' quick blows wear a guard down without throwing it
 +        if (const int nBlow = OpenDualBlow(pctm->ploSender, palo); nBlow == -1) return false;
-+        else if (nBlow == 1 && pg->n33C > 2)
++        else if ((nBlow == 1 || nBlow == 3) && pg->n33C > 2)
 +        {
-+            pg->n33C -= 2;
++            pg->n33C -= nBlow == 3 ? 1 : 2;
 +            if (LO* ploMe = PloPoCurrent(g_psw); ploMe && pg->pdet)
 +                if (DETENTRY* pe = PdetentryFind(pg->pdet, ploMe)) SetDetentryState(pg->pdet, pe, 1);
 +            if (s_fDebug) std::printf("light hit: guard %d hp %d\n", palo->oid, pg->n33C);
@@ -918,30 +918,31 @@
 +        return StrShopText(psw, static_cast<const TASK*>(p.aent[i].plo)->idDialog5C);
 --- a/Sly2-Release/sly.cpp
 +++ b/Sly2-Release/sly.cpp
-@@ -89,0 +90,6 @@
+@@ -89,0 +90,7 @@
++#include "coop-shared/dual_moves.hpp"
 +bool g_fDualCanes = false;   // (co-op) dual.hpp
 +void OpenDualFriends(std::vector<LO*>& out);
 +bool OpenDualClear(const glm::vec3& a, const glm::vec3& b);
 +void FireAsegaEvent(ASEGA* pasega, ASEGEV* pev);   // asega.cpp
 +namespace { bool FDualRoll(SLY* p); }
 +
-@@ -1360 +1366 @@
+@@ -1360 +1367 @@
 -                if (FBtnTake(p, BTN_CIRCLE, F32(0x3E4CCCCD))) { FInteractCircle(p); break; }
 +                if (FBtnTake(p, BTN_CIRCLE, F32(0x3E4CCCCD))) { if (!FInteractCircle(p)) FDualRoll(p); break; }
-@@ -1408 +1414 @@
+@@ -1408 +1415 @@
 -                if (FBtnTake(p, BTN_CIRCLE, F32(0x3E4CCCCD))) { FInteractCircle(p); break; }  // 0x1938C0
 +                if (FBtnTake(p, BTN_CIRCLE, F32(0x3E4CCCCD))) { if (!FInteractCircle(p)) FDualRoll(p); break; }  // 0x1938C0
-@@ -1521,0 +1528,198 @@
+@@ -1521,0 +1529,203 @@
 +// ---- (co-op) the dual canes (coop-shared/dual.hpp, the poses dual_pose.hpp).
 +// Square: quick swings of the game's own first swing, the right hand and the left in turn. After three, Triangle: a spin
 +// on the move. Triangle in the spin or just after: the torpedo. Triangle else: a strong blow. Circle on the move: a roll.
 +enum { DM_None, DM_Swing, DM_Power, DM_Spin, DM_Torpedo, DM_Roll };
 +struct DUAL
 +{
-+    int kind = DM_None, count = 0, pending = 0, chain = 0, tick = 0;
++    int kind = DM_None, count = 0, pending = 0, chain = 0, tick = 0, whoosh = 0;
 +    float tSwing = -10.0f, tMove = 0.0f, tSpinEnd = -10.0f, tPowerEnd = -10.0f;
 +    bool fMirror = false, fTorpedo = false;
-+    int force = 0;                    // the blow being dealt: 1 light, 2 strong (0: judged by the move)
++    int force = 0;                    // the blow being dealt: 1 light, 2 strong, 3 the spin's, lighter still (0: judged by the move)
 +    std::vector<const LO*> aploHit;   // struck by this swing already
 +    ASEG* pasegSpin = nullptr;
 +    SLY* p = nullptr;
@@ -949,13 +950,13 @@
 +void DualSay(const char* sz) { static const bool s_f = std::getenv("S2COOP_SHARE_TRACE") != nullptr; if (s_f) std::fprintf(stderr, "[Dual] %s t %.2f\n", sz, g_clock.t); }
 +bool FDualGround(const SLY* p) { return p->state == 0 || p->state == 1 || p->state == 5 || p->state == 10 || p->state == 12; }
 +// What the canes reach: guards and friends; gFront 1 straight ahead .. -1 all around.
-+int CDualStrike(SLY* p, float sReach, float gFront, int force)
++int CDualStrike(SLY* p, float sReach, float gFront, int force, float sAhead = 0.0f)
 +{
 +    std::vector<LO*> aplo;
 +    OpenDualFriends(aplo);
 +    for (const auto& up : g_psw->aploAll)
 +        if (up && up->fInWorld && PguardFromLo(up.get())) aplo.push_back(up.get());
-+    const glm::vec3 at = PosAloCenter(p->palo), ahead = p->matHeading[0];
++    const glm::vec3 ahead = p->matHeading[0], at = PosAloCenter(p->palo) + glm::vec3(ahead.x, ahead.y, 0.0f) * sAhead;
 +    int c = 0;
 +    for (LO* plo : aplo)
 +    {
@@ -991,7 +992,7 @@
 +}
 +void DualKind(SLY* p, int kind)
 +{
-+    s_dual.p = p, s_dual.kind = kind, s_dual.tMove = g_clock.t, s_dual.tick = 0;
++    s_dual.p = p, s_dual.kind = kind, s_dual.tMove = g_clock.t, s_dual.tick = s_dual.whoosh = 0;
 +    s_dual.aploHit.clear();
 +}
 +void DualSwing(SLY* p)
@@ -1000,7 +1001,7 @@
 +    s_dual.tSwing = g_clock.t;
 +    SetSlyMode(p, -1);
 +    SetSlyMode(p, p->state == 0 ? 0xC : 0xE);
-+    if (p->pasegaMode) SetAsegaSpeed(p->pasegaMode, 1.6f);
++    if (p->pasegaMode) SetAsegaSpeed(p->pasegaMode, slycoop::dual::swing_speed);
 +    DualKind(p, DM_Swing);
 +    s_dual.fMirror = !(s_dual.count & 1);
 +    DualSay(s_dual.fMirror ? "swing left" : "swing right");
@@ -1009,8 +1010,6 @@
 +{
 +    s_dual.chain = g_clock.t - s_dual.tPowerEnd < 1.0f ? s_dual.chain + 1 : 1;
 +    SetSlyMode(p, -1);
-+    SetSlyMode(p, 0x16);
-+    if (p->pasegaMode) SetAsegaSpeed(p->pasegaMode, 1.7f);
 +    DualKind(p, DM_Power);
 +    s_dual.fMirror = !(s_dual.chain & 1);
 +    s_dual.count = s_dual.pending = 0;
@@ -1036,7 +1035,6 @@
 +    DualKind(p, DM_Torpedo);
 +    s_dual.fTorpedo = s_dual.fMirror = false;
 +    s_dual.count = s_dual.pending = 0;
-+    DualWhoosh(p);
 +    DualSay("torpedo");
 +}
 +// Circle with nothing to use nearby: a roll where the stick points
@@ -1048,7 +1046,7 @@
 +    p->plo18C0 = nullptr;
 +    SetStepPhysHeading(p->palo, rad);
 +    TurnActorNow(p);
-+    if (p->pasega) SetAsegaTime(p->pasega, 0, std::min(0.5f, GDuration(p->pasega->paseg) * 0.5f), 1.0f);
++    if (p->pasega) SetAsegaTime(p->pasega, 0, std::min(0.5f, GDuration(p->pasega->paseg)), 1.0f);
 +    DualKind(p, DM_Roll);
 +    s_dual.fMirror = false;
 +    DualSay("roll");
@@ -1067,8 +1065,8 @@
 +    }
 +    if (s_dual.fTorpedo && s_dual.kind != DM_Spin && s_dual.kind != DM_Torpedo) { DualTorpedo(p); return; }
 +    if (fBusy) return;
-+    const bool fEarly = s_dual.kind == DM_Swing && g_clock.t - s_dual.tMove < 0.18f;   // a swing is seen before the next
-+    if (fSq && fEarly) s_dual.pending = std::min(s_dual.pending + 1, 2);
++    const bool fEarly = s_dual.kind == DM_Swing && g_clock.t - s_dual.tMove < slycoop::dual::swing_gap;   // a swing is seen before the next
++    if (fSq && fEarly) s_dual.pending = std::min(s_dual.pending + 1, 3);
 +    else if (fSq) DualSwing(p);
 +    else if (s_dual.pending && !fEarly) { --s_dual.pending; DualSwing(p); }
 +}
@@ -1078,7 +1076,16 @@
 +    s_dual.kind = DM_None;
 +    if (kind == DM_Spin) s_dual.tSpinEnd = g_clock.t;
 +    if (kind == DM_Power) s_dual.tPowerEnd = g_clock.t;
++    static const bool s_f = std::getenv("S2COOP_SHARE_TRACE") != nullptr;
++    if (s_f) std::fprintf(stderr, "[Dual end] kind %d after %.2f state %d mode %d\n", kind, g_clock.t - s_dual.tMove, p->state, p->mode);
 +    if (kind >= DM_Power) DualSay("move over");
++}
++// As fast as the clip goes
++void DualGo(SLY* p, int clip, float t)
++{
++    const float s = slycoop::dual::speed(clip, t);
++    const glm::vec3 v = VelAloPos(p->palo), ahead = p->matHeading[0];
++    SetAloVelocityTo(p->palo, glm::vec3(ahead.x * s, ahead.y * s, v.z));
 +}
 +void UpdateDual(SLY* p)
 +{
@@ -1094,47 +1101,46 @@
 +        if (p->mode < 0xC || p->mode > 0x15 || !FDualGround(p)) { DualOver(p); return; }
 +        if (!s_dual.tick && t >= 0.12f) { ++s_dual.tick; if (CDualStrike(p, 150.0f, 0.3f, 1)) DualSay("hits"); }
 +        break;
-+    case DM_Power:
-+        if (p->mode != 0x16) { DualOver(p); return; }
++    case DM_Power:   // Jedebiah's strong blow: forward with it, the stick still turns him
++        if (t > slycoop::dual::length(slycoop::dual::blow_) || (!FDualGround(p) && p->state != 2) || p->mode != -1) { DualOver(p); return; }
 +        if (0.2f < UJoy(p))
 +        {
 +            const float d = std::remainder(RadJoy(p) - p->radHeading, 6.2831853f), dMax = 12.0f * g_clock.dt;
 +            SetStepPhysHeading(p->palo, p->radHeading + std::clamp(d, -dMax, dMax));
 +        }
-+        if (!s_dual.tick && t >= 0.17f) { ++s_dual.tick; if (CDualStrike(p, 200.0f, 0.1f, 2)) DualSay("hits"); }
++        DualGo(p, slycoop::dual::blow_, t);
++        if (!s_dual.tick && t >= 0.175f) { s_dual.tick = 1; DualWhoosh(p); }
++        if (t >= 0.19f && t <= 0.3f && CDualStrike(p, 170.0f, -1.1f, 2, 102.0f)) DualSay("hits");   // each one once
 +        break;
 +    case DM_Spin:
++    {
 +        if (p->mode != 0x16 || !p->pasegaMode || p->pasegaMode->paseg != s_dual.pasegSpin) { DualOver(p); return; }
-+        if (s_dual.tick < 3 && t >= 0.10f + 0.14f * float(s_dual.tick)) { s_dual.aploHit.clear(); if (CDualStrike(p, 230.0f, -1.1f, ++s_dual.tick < 3 ? 1 : 2)) DualSay("hits"); }
++        const float g = GDuration(s_dual.pasegSpin);
++        if (s_dual.tick < 4 && t >= (0.0f < g ? 0.2f * g : 0.12f) * float(s_dual.tick + 1)) { s_dual.aploHit.clear(); ++s_dual.tick; if (CDualStrike(p, 230.0f, -1.1f, 3)) DualSay("hits"); }
 +        break;
++    }
 +    case DM_Torpedo:
 +    {
-+        if (t > 0.72f || !FDualGround(p)) { DualOver(p); return; }
-+        if (t < 0.6f)
-+        {
-+            const glm::vec3 v = VelAloPos(p->palo), ahead = p->matHeading[0];
-+            SetAloVelocityTo(p->palo, glm::vec3(ahead.x * 750.0f, ahead.y * 750.0f, v.z));
-+        }
-+        if (s_dual.tick < 8 && t >= 0.12f + 0.06f * float(s_dual.tick))
-+        {
-+            s_dual.aploHit.clear();
-+            if (s_dual.tick == 3 || s_dual.tick == 6) DualWhoosh(p);
-+            if (CDualStrike(p, 170.0f, -0.4f, ++s_dual.tick < 8 ? 1 : 2)) DualSay("hits");
-+        }
++        if (t > slycoop::dual::torpedo_end || (!FDualGround(p) && p->state != 2) || p->mode != -1) { DualOver(p); return; }
++        DualGo(p, slycoop::dual::torpedo_, t);
++        static constexpr float s_at[] = {0.15f, 0.21f, 0.27f, 0.33f, 0.39f, 0.45f, 0.51f, 0.57f}, s_whoosh[] = {0.19f, 0.24f, 0.335f, 0.5f, 0.55f};
++        if (s_dual.whoosh < 5 && t >= s_whoosh[s_dual.whoosh]) { ++s_dual.whoosh; DualWhoosh(p); }
++        if (s_dual.tick < 8 && t >= s_at[s_dual.tick]) { s_dual.aploHit.clear(); if (CDualStrike(p, 260.0f, -1.1f, ++s_dual.tick < 8 ? 1 : 2)) DualSay("hits"); }
 +        break;
 +    }
 +    case DM_Roll:
-+        if (p->state != 9) DualOver(p);
++        if (p->state != 9) { DualOver(p); break; }
++        if (p->pasega && 0.2f < UJoy(p) && p->pasega->t >= GDuration(p->pasega->paseg) - 0.14f) SetSlyState(p, 12, -1);   // out of it early, running on
 +        break;
 +    default: break;
 +    }
 +}
 +
-@@ -1535,0 +1740 @@
+@@ -1535,0 +1746 @@
 +    if (g_fDualCanes && FDualGround(p) && (p->mode == -1 || p->mode >= 0xC)) { DualButtons(p); return; }   // (co-op)
-@@ -2645,0 +2851 @@
+@@ -2645,0 +2857 @@
 +    UpdateDual(p);   // (co-op)
-@@ -2954,0 +3161,36 @@
+@@ -2954,0 +3167,27 @@
 +
 +// (co-op) nobody can hit the user during the spin and the torpedo
 +bool OpenDualSafe(const ACTOR* pa) { return (s_dual.kind == DM_Spin || s_dual.kind == DM_Torpedo) && pa && pa == s_dual.p; }
@@ -1151,26 +1157,17 @@
 +    s_dual.aploHit.push_back(ploVictim);
 +    return s_dual.force ? s_dual.force : s_dual.kind == DM_Swing ? 1 : 2;
 +}
-+// (co-op) for the pose: which of coop-shared/dual_moves.hpp's moves runs, and its time
-+int OpenDualPoseKind(float* pt)
++// (co-op) for the pose: which of Jedebiah's clips runs (coop-shared/dual_moves.hpp; -1 no canes), its time, and whether the left hand has the move
++int OpenDualPoseKind(float* pt, bool* pfLeft)
 +{
-+    *pt = g_clock.t - s_dual.tMove;
 +    const SLY* p = PslyGlobal();
-+    if (!g_fDualCanes || !p) return 0;
-+    switch (s_dual.p == p ? s_dual.kind : int(DM_None))
-+    {
-+    case DM_Torpedo: return 2;
-+    case DM_Swing: return s_dual.count % 3 == 0 ? 8 : s_dual.count % 3 == 1 ? 6 : 7;   // right, left, both across
-+    case DM_Power: return s_dual.fMirror ? 10 : 9;                                      // both down, then both up
-+    case DM_Spin: return 11;
-+    case DM_Roll: return 14;
-+    default: break;
-+    }
-+    if (p->mode != -1 || p->pasegaAbility) return 0;
-+    if (p->state == 2) return VelAloPos(p->palo).z < -120.0f ? 13 : 12;   // up, and down again
-+    return p->state == 0 ? 3 : p->state == 1 || p->state == 12 ? 4 : p->state == 5 ? 5 : 0;
++    if (!g_fDualCanes || !p) return -1;
++    const int kind = s_dual.p == p ? s_dual.kind : int(DM_None);
++    *pt = g_clock.t - s_dual.tMove;
++    *pfLeft = (kind == DM_Swing || kind == DM_Power) && s_dual.fMirror;
++    return kind == DM_Torpedo ? slycoop::dual::torpedo_ : kind == DM_Power ? slycoop::dual::blow_ : slycoop::dual::none;
 +}
-+bool OpenDualLeft() { return g_fDualCanes && s_dual.kind == DM_Swing && s_dual.count % 3 == 2; }   // (co-op) the last blow was the left hand's
++bool OpenDualLeft() { return g_fDualCanes && (s_dual.kind == DM_Swing || s_dual.kind == DM_Power) && s_dual.fMirror; }   // (co-op) the last blow was the left hand's
 --- a/Sly2-Release/so.cpp
 +++ b/Sly2-Release/so.cpp
 @@ -1227,0 +1228 @@

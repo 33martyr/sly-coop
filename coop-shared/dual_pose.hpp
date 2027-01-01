@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Sly2 Open Co-op contributors
 #pragma once
-// Sly 2's dual canes: the poses. Moves of the left hand are the game's own moves mirrored through Sly's middle plane.
+// The dual canes' poses, as in Jedebiah's Bandwidth of Thieves: the game's own swings and Jedebiah's clips; moves
+// of the left hand are those of the right mirrored through Sly's middle plane. Between moves he moves as he always does.
 #include "engine.hpp"
 #include "dual_moves.hpp"
+#include "emote_moves.hpp"
 #include "bone.h"
 #include "lo.h"
 #include "po.h"
@@ -14,7 +16,7 @@
 #include <cmath>
 #include <unordered_map>
 #include <unordered_set>
-int OpenDualPoseKind(float* t);   // sly.cpp
+int OpenDualPoseKind(float* t,bool* left);   // sly.cpp: which clip (dual_moves.hpp), its time, played by the other hand
 namespace slycoop::dual {
 // Sly has the same skeleton and the same hands in both games; only their numbers differ. Written here with Sly 2's.
 constexpr int T(int n){
@@ -38,101 +40,118 @@ inline bool learn(ALO* a){
     if(rig.owner==a&&rig.root&&!a->axf.empty()&&a->axf.size()>2&&a->axf[2].get()==rig.root)return true;
     rig=Rig{};if(!a||a->axf.size()<3||!a->pglobset)return false;const auto* b=PaabindOfAlo(a);if(!b)return false;rig.root=a->axf[2].get();
     for(const auto& g:*b)for(const auto& x:g)if(x.pxfBone&&x.pxfBone!=rig.root)rig.rest.emplace(x.pxfBone,glm::inverse(x.matBind));
-    if(rig.rest.size()<20)return false;
+    if(rig.rest.size()<12)return false;
     for(const auto& [x,r]:rig.rest){
         rig.by.emplace(x->tag,x);const XF* best=x;
         if(std::fabs(r[3].y)>2.f){float d=6.f;best=nullptr;for(const auto& [o,q]:rig.rest){const float l=glm::length(glm::vec3(q[3].x-r[3].x,q[3].y+r[3].y,q[3].z-r[3].z));if(o!=x&&l<d){d=l;best=o;}}}
         if(best)rig.partner.emplace(x,best);
     }
     for(int t:{28,30,13})if(rig.by.count(T(t)))rig.leftarm.insert(rig.by[T(t)]);
-    rig.owner=a;return rig.leftarm.size()==3;
+    rig.owner=a;return true;
 }
 inline M4 mix(const M4& a,const M4& b,float w){
     if(w>=1.f)return b;if(w<=0.f)return a;const glm::mat3 ra(a),rb(b);const float sa=glm::length(ra[0]),sb=glm::length(rb[0]);
     glm::quat qa=glm::normalize(glm::quat_cast(ra/std::max(sa,1e-4f))),qb=glm::normalize(glm::quat_cast(rb/std::max(sb,1e-4f)));
     M4 m=glm::mat4_cast(glm::slerp(qa,qb,w));const float s=sa+(sb-sa)*w;for(int i=0;i<3;++i)m[i]*=s;m[3]=glm::vec4(glm::mix(glm::vec3(a[3]),glm::vec3(b[3]),w),1.f);return m;}
-inline M4 turn(const glm::vec3& at,float rad,const glm::vec3& axis){return glm::translate(M4(1.f),at)*glm::rotate(M4(1.f),rad,axis)*glm::translate(M4(1.f),-at);}
-// Flying flat with both canes ahead, turning like a screw. From the joints at rest, so both sides match.
-inline std::unordered_map<const XF*,M4> torpedo(float t){
-    std::unordered_map<const XF*,M4> out;const auto at=[&](int tag){return glm::vec3(rig.rest[rig.by[T(tag)]][3]);};
-    const M4 left=turn(at(28),glm::radians(78.f),{1,0,0}),right=turn(at(29),glm::radians(-78.f),{1,0,0});
-    const M4 tail=rig.by.count(T(239))?turn(at(239),glm::radians(-80.f),{0,1,0}):M4(1.f),head=rig.by.count(T(4260))?turn(at(4260),glm::radians(-65.f),{0,1,0}):M4(1.f);
-    const glm::vec3 mid(0,0,22.f);const float roll=6.2831853f*2.f*std::clamp(t/.6f,0.f,1.f);
-    const M4 body=glm::translate(M4(1.f),glm::vec3(0,0,38.f))*turn(mid,roll,{1,0,0})*turn(mid,glm::radians(90.f),{0,1,0});
-    const XF* tl=rig.by.count(T(239))?rig.by[T(239)]:nullptr,*hd=rig.by.count(T(4260))?rig.by[T(4260)]:nullptr;
-    for(const auto& [x,r]:rig.rest){M4 m=r;const int tag=x->tag;
-        if(tag==T(28)||tag==T(30)||tag==T(13))m=left*r;else if(tag==T(29)||tag==T(31)||tag==T(12))m=right*r;else if(tl&&under(x,tl))m=tail*r;else if(hd&&under(x,hd))m=head*r;
-        out.emplace(x,body*m);}
-    return out;
-}
-using V3=glm::vec3;using R3=glm::mat3;
-inline V3 v3(const Vec& v){return {v.x,v.y,v.z};}
-inline V3 unit(const V3& v,const V3& or_){const float l=glm::length(v);return l>1e-4f?v/l:or_;}
-// A frame with x along `along` and z as near `side` as it can be.
-inline R3 frame(const V3& along,const V3& side){const V3 x=unit(along,{1,0,0});V3 z=side-x*glm::dot(side,x);if(glm::length(z)<1e-3f)z=std::fabs(x.z)<.9f?V3(0,0,1)-x*x.z:V3(1,0,0)-x*x.x;z=glm::normalize(z);return R3(x,glm::cross(z,x),z);}
+inline float ease(float u){u=std::clamp(u,0.f,1.f);return u*u*(3-2*u);}
+using V3=glm::vec3;using R3=glm::mat3;using Pose=std::unordered_map<const XF*,M4>;
 inline V3 rest_at(int tag){const auto q=rig.by.find(T(tag));return q==rig.by.end()?V3(0):V3(rig.rest[q->second][3]);}
-using Pose=std::unordered_map<const XF*,M4>;
-inline void put(Pose& out,int tag,const R3& r,const V3& to){const auto q=rig.by.find(T(tag));if(q==rig.by.end())return;const M4& rest=rig.rest[q->second];M4 m(r*R3(rest));m[3]=glm::vec4(to,1.f);out[q->second]=m;}
-// Two bones and an end: from `from` to `to`, the middle joint leaning to `pole`. Returns the middle joint.
-inline V3 limb(Pose& out,int a,int b,int end,const V3& from,V3 to,const V3& pole,const V3& rest_pole){
-    const V3 ra=rest_at(a),rb=rest_at(b),re=rest_at(end);const float l1=glm::length(rb-ra),l2=glm::length(re-rb);V3 d=to-from;float n=glm::length(d);const V3 u=unit(d,{1,0,0});n=std::clamp(n,std::fabs(l1-l2)+2.f,(l1+l2)*.985f);to=from+u*n;
-    const float along=(l1*l1-l2*l2+n*n)/(2*n),up=std::sqrt(std::max(0.f,l1*l1-along*along));V3 p=pole-u*glm::dot(pole,u);p=unit(p,{0,0,-1});const V3 mid=from+u*along+p*up;
-    put(out,a,frame(mid-from,pole)*glm::transpose(frame(rb-ra,rest_pole)),from);put(out,b,frame(to-mid,pole)*glm::transpose(frame(re-rb,rest_pole)),mid);return mid;}
-inline V3 reach(const V3& from,V3 to,int a,int b,int end){const float l=(glm::length(rest_at(b)-rest_at(a))+glm::length(rest_at(end)-rest_at(b)))*.985f;const V3 d=to-from;const float n=glm::length(d);return n>l?from+d*(l/n):to;}
-// Both arms, on a chest that `chest` moves from its place at rest.
-inline void arms(Pose& out,const Shape& s,const M4& chest,const M4* aim=nullptr){   // aim: the frame the hands are told in, when it is not the chest's
-    const R3 c(aim?*aim:chest);const auto in=[&](const V3& v){return V3(chest*glm::vec4(v,1.f));};const auto at=[&](const V3& v){return V3((aim?*aim:chest)*glm::vec4(v,1.f));};
-    for(const bool left:{false,true}){const int a=left?28:29,b=left?30:31,h=left?13:12;const float y=left?1.f:-1.f;
-        const V3 from=in(rest_at(a)),to=reach(from,at(v3(left?s.hand_l:s.hand_r)),a,b,h),mid=limb(out,a,b,h,from,to,c*V3(-.55f,.55f*y,-.62f),{-1,0,0});
-        const V3 cane=c*unit(v3(left?s.cane_l:s.cane_r),{1,0,0});
-        put(out,h,frame(cane,to-mid)*glm::transpose(frame({left?-1.f:1.f,0,0},{0,y,0})),to);}
-}
-inline Pose figure(const Shape& s){
-    Pose out;const auto rad=[](float d){return glm::radians(d);};const V3 waist(-3,0,20);
-    const M4 spin=glm::rotate(M4(1.f),rad(s.spin),V3(0,0,1)),hip=glm::translate(M4(1.f),v3(s.hip));
-    const auto bent=[&](float k){return spin*hip*glm::translate(M4(1.f),waist)*glm::rotate(M4(1.f),rad(s.yaw*k),V3(0,0,1))*glm::rotate(M4(1.f),rad(s.pitch*k),V3(0,1,0))*glm::rotate(M4(1.f),rad(s.roll*k),V3(1,0,0))*glm::translate(M4(1.f),-waist);};
-    const M4 low=bent(.25f),middle=bent(.6f),chest=bent(1.f),head=chest*turn(rest_at(4260),rad(s.head),V3(0,0,1))*turn(rest_at(4260),rad(-s.pitch*.75f),V3(0,1,0));
-    const auto top=[&](int tag){const auto q=rig.by.find(T(tag));return q==rig.by.end()?nullptr:q->second;};const XF *hd=top(4260),*ch=top(4251),*pelvis=top(312),*belly=top(4249);
-    for(const auto& [x,r]:rig.rest){if(hd&&under(x,hd))out.emplace(x,head*r);else if(ch&&under(x,ch))out.emplace(x,chest*r);else if(belly&&under(x,belly))out.emplace(x,middle*r);else if(pelvis&&under(x,pelvis))out.emplace(x,low*r);}
-    for(const bool left:{false,true}){const int a=left?24:25,b=left?26:27,f=left?19:18,toe=left?21:20;const V3 from(low*glm::vec4(rest_at(a),1.f)),to=reach(from,V3(spin*glm::vec4(v3(left?s.foot_l:s.foot_r),1.f)),a,b,f);
-        (void)limb(out,a,b,f,from,to,R3(spin)*V3(1,left?.25f:-.25f,.1f),{1,0,0});put(out,f,R3(spin),to);put(out,toe,R3(spin),to+R3(spin)*(rest_at(toe)-rest_at(f)));}
-    arms(out,s,chest);return out;
-}
-inline M4 cane_now[2]{M4(1.f),M4(1.f)};inline bool own_canes=false;   // where the canes are held in this pose (right, left), for their trail
+// How a clip is laid on this Sly, worked out once: his bones turned to the clips' standing figure, and his size.
+struct Fit{const ALO* owner=nullptr;const XF* root=nullptr;const XF* x[28]{};int up[28]{};R3 lay[28];float ankle=-60;bool ok=false;};
+inline Fit fit;
+inline bool lay(){
+    if(fit.owner==rig.owner&&fit.root==rig.root)return fit.ok;
+    fit=Fit{};fit.owner=rig.owner;fit.root=rig.root;for(int j=0;j<28;++j)if(joint[j]>=0)if(const auto q=rig.by.find(T(joint[j]));q!=rig.by.end())fit.x[j]=q->second;
+    for(int j=0;j<28;++j){int p=parent[j];while(p>0&&!fit.x[p])p=parent[p];fit.up[j]=p;fit.lay[j]=p>=0?fit.lay[p]:R3(1.f);if(!fit.x[j])continue;
+        int k=next[j];while(k>=0&&!fit.x[k])k=next[k];if(k<0)continue;const V3 to=V3(rig.rest[fit.x[k]][3])-V3(rig.rest[fit.x[j]][3]);if(glm::length(to)<3.f)continue;
+        const V3 a=glm::normalize(to),b=glm::normalize(V3(out[j][0],out[j][1],out[j][2]));const float d=glm::dot(a,b);
+        fit.lay[j]=d>.99999f?R3(1.f):d<-.99999f?R3(glm::rotate(M4(1.f),3.1415927f,V3(0,0,1))):R3(glm::rotate(M4(1.f),std::acos(d),glm::normalize(glm::cross(a,b))));}
+    if(!fit.x[0]||!fit.x[16]||!fit.x[20]||!fit.x[7]||!fit.x[11])return false;
+    fit.ankle=(rig.rest[fit.x[16]][3].z+rig.rest[fit.x[20]][3].z)*.5f;unit=std::max(10.f,(rig.rest[fit.x[0]][3].z-fit.ankle)/.89f);return fit.ok=true;}
+// The whole figure in a clip; what has no joint of its own there (fingers, ears, tail) hangs on as it does now.
+inline Pose figure(int move,float t,const Pose& now){
+    const Figure f=at(move,t);R3 turn[28];V3 to[28];float low=1e9f;
+    for(int j=0;j<28;++j){turn[j]=glm::mat3_cast(glm::quat(f.q[j].w,f.q[j].x,f.q[j].y,f.q[j].z))*fit.lay[j];if(!fit.x[j])continue;const int p=fit.up[j];
+        to[j]=p<0||!fit.x[p]?V3(f.hips[0]*unit,f.hips[1]*unit,0):to[p]+turn[p]*(V3(rig.rest[fit.x[j]][3])-V3(rig.rest[fit.x[p]][3]));if(j==16||j==20)low=std::min(low,to[j].z);}
+    const float lift=fit.ankle+std::max(0.f,f.hips[3]-.11f)*unit-low;Pose out_;
+    for(int j=0;j<28;++j)if(fit.x[j]){M4 m(turn[j]*R3(rig.rest[fit.x[j]]));m[3]=glm::vec4(to[j]+V3(0,0,lift),1.f);out_[fit.x[j]]=m;}
+    const Pose held=out_;for(const auto& [x,m]:now)if(!held.count(x)){const XF* p=x->pxfRef;for(int i=0;p&&i<64&&!held.count(p);++i)p=p->pxfRef;if(p&&held.count(p))if(const auto n=now.find(p);n!=now.end())out_[x]=held.at(p)*glm::inverse(n->second)*m;}
+    return out_;}
+// ---- Emotes: the figure from hands and feet, sized to whoever plays ----
+inline V3 unit_of(const V3& v,const V3& or_){const float l=glm::length(v);return l>1e-4f?v/l:or_;}
+// A frame with x along `along` and z as near `side` as it can be.
+inline R3 frame(const V3& along,const V3& side){const V3 x=unit_of(along,{1,0,0});V3 z=side-x*glm::dot(side,x);if(glm::length(z)<1e-3f)z=std::fabs(x.z)<.9f?V3(0,0,1)-x*x.z:V3(1,0,0)-x*x.x;z=glm::normalize(z);return R3(x,glm::cross(z,x),z);}
+// A character's joints by their numbers, the left side; the right side is its mirror image. 0: none (Sly 3's Bentley sits in his chair).
+struct Body{int hips,belly,chest,head,upper,lower,hand,thigh,shin,foot,toe;};
+inline Body body_of(int cid){
+#if COOP_SLY3
+    if(cid==COOPCID(0x36))return {5880,5887,5890,6004,588,589,590,5881,5882,41,5839};
+    if(cid==COOPCID(0x37))return {0,0,0,46,52,54,37,0,0,0,0};
+#else
+    if(cid==COOPCID(0x36))return {7096,7103,7111,4293,512,513,514,7097,7098,17,7061};
+    if(cid==COOPCID(0x37))return {11,0,7464,22,28,30,13,24,26,15,0};
+#endif
+    (void)cid;return {T(312),T(4249),T(4251),T(4260),T(28),T(30),T(13),T(24),T(26),T(19),T(21)};}
+inline const XF* joint_(int tag,bool right=false){if(!tag)return nullptr;const auto q=rig.by.find(tag);if(q==rig.by.end())return nullptr;if(!right)return q->second;const auto p=rig.partner.find(q->second);return p==rig.partner.end()||p->second==q->second?nullptr:p->second;}
+inline V3 rest_of(const XF* x){return V3(rig.rest.at(x)[3]);}
+inline void put(Pose& p,const XF* x,const R3& r,const V3& to){M4 m(r*R3(rig.rest.at(x)));m[3]=glm::vec4(to,1.f);p[x]=m;}
+// Two bones and an end, the middle joint leaning to `pole`; `to` comes back within reach.
+inline void limb(Pose& p,const XF* a,const XF* b,const XF* end,const V3& from,V3& to,const V3& pole,const V3& rest_pole){
+    const V3 ra=rest_of(a),rb=rest_of(b),re=rest_of(end);const float l1=glm::length(rb-ra),l2=glm::length(re-rb);const V3 d=to-from;const V3 u=unit_of(d,{1,0,0});const float n=std::clamp(glm::length(d),std::fabs(l1-l2)+2.f,(l1+l2)*.985f);to=from+u*n;
+    const float along=(l1*l1-l2*l2+n*n)/(2*n),up=std::sqrt(std::max(0.f,l1*l1-along*along));V3 q=pole-u*glm::dot(pole,u);q=unit_of(q,{0,0,-1});const V3 mid=from+u*along+q*up;
+    put(p,a,frame(mid-from,pole)*glm::transpose(frame(rb-ra,rest_pole)),from);put(p,b,frame(to-mid,pole)*glm::transpose(frame(re-rb,rest_pole)),mid);}
+inline bool emote_figure(const emote::Shape& s,Pose& p,int cid){
+    const Body b=body_of(cid);const XF *up[2]{joint_(b.upper),joint_(b.upper,true)},*lo[2]{joint_(b.lower),joint_(b.lower,true)},*ha[2]{joint_(b.hand),joint_(b.hand,true)};for(int i=0;i<2;++i)if(!up[i]||!lo[i]||!ha[i])return false;
+    const XF *th[2]{joint_(b.thigh),joint_(b.thigh,true)},*sh[2]{joint_(b.shin),joint_(b.shin,true)},*fo[2]{joint_(b.foot),joint_(b.foot,true)},*to_[2]{joint_(b.toe),joint_(b.toe,true)};const bool legs=th[0]&&th[1]&&sh[0]&&sh[1]&&fo[0]&&fo[1];
+    const float shoulder=(rest_of(up[0]).z+rest_of(up[1]).z)*.5f,foot=legs?(rest_of(fo[0]).z+rest_of(fo[1]).z)*.5f:shoulder-90.f,k=std::max(.2f,(shoulder-foot)/127.f),
+        reach=(glm::length(rest_of(lo[0])-rest_of(up[0]))+glm::length(rest_of(ha[0])-rest_of(lo[0])))/50.f,wide=std::fabs(rest_of(up[0]).y)/20.f;   // broad shoulders, long arms
+    const auto at=[&](const emote::Vec& v){return V3(v.x*k,v.y*k,foot+(v.z+70.f)*k);};const auto way=[](const emote::Vec& v){return V3(v.x,v.y,v.z);};const auto rad=[](float d){return glm::radians(d);};
+    const V3 waist=at({-3,0,20}),shift=legs?V3(s.hip.x*k,s.hip.y*k,s.hip.z*k):V3(0);const float lean=legs?1.f:0.f;
+    const auto bent=[&](float u){return glm::translate(M4(1.f),shift+waist)*glm::rotate(M4(1.f),rad(s.yaw*u*lean),V3(0,0,1))*glm::rotate(M4(1.f),rad(s.pitch*u*lean),V3(0,1,0))*glm::rotate(M4(1.f),rad(s.roll*u*lean),V3(1,0,0))*glm::translate(M4(1.f),-waist);};
+    const auto about=[](const V3& c,float a,const V3& axis){return glm::translate(M4(1.f),c)*glm::rotate(M4(1.f),a,axis)*glm::translate(M4(1.f),-c);};
+    const XF *hd=joint_(b.head),*ch=joint_(b.chest),*belly=joint_(b.belly),*pelvis=joint_(b.hips);const M4 low=bent(.2f),middle=bent(.6f),chest=bent(1.f),head=hd?chest*about(rest_of(hd),rad(s.head),V3(0,0,1))*about(rest_of(hd),rad(s.nod-s.pitch*.6f*lean),V3(0,1,0)):chest;
+    for(const auto& [x,r]:rig.rest){if(hd&&under(x,hd))p.emplace(x,head*r);else if(ch&&under(x,ch))p.emplace(x,chest*r);else if(belly&&under(x,belly))p.emplace(x,middle*r);else if(pelvis&&under(x,pelvis))p.emplace(x,low*r);}
+    if(legs)for(int i=0;i<2;++i){const V3 from(low*glm::vec4(rest_of(th[i]),1.f));V3 to=at(i?s.foot_r:s.foot_l);to.y*=std::max(1.f,std::fabs(rest_of(th[i]).y)/(14.f*k));limb(p,th[i],sh[i],fo[i],from,to,V3(1,i?-.25f:.25f,.1f),{1,0,0});put(p,fo[i],R3(1.f),to);if(to_[i])put(p,to_[i],R3(1.f),to+rest_of(to_[i])-rest_of(fo[i]));}
+    const R3 c(chest);for(int i=0;i<2;++i){const float y=i?-1.f:1.f;const V3 from(chest*glm::vec4(rest_of(up[i]),1.f));
+        // told from Sly's shoulder, so that longer arms and broader shoulders keep the gesture
+        const auto& q=i?s.hand_r:s.hand_l;const V3 sly(q.x,q.y-20.f*y,q.z-57.f);V3 to=from+c*(sly*reach-V3(0,y*(wide*20.f-20.f*reach)*(q.y*y<20.f?std::clamp((20.f-q.y*y)/20.f,0.f,1.f):0.f),0));
+        limb(p,up[i],lo[i],ha[i],from,to,c*V3(-.55f,.55f*y,-.62f),{-1,0,0});
+        const R3 arm=R3(p[lo[i]])*glm::inverse(R3(rig.rest.at(lo[i])));const R3 turned=frame(c*way(i?s.way_r:s.way_l),arm*V3(0,0,1))*glm::transpose(frame({0,y,0},{0,0,1}));put(p,ha[i],turned,to);
+        const M4 by=p[ha[i]]*glm::inverse(rig.rest.at(ha[i]));for(const auto& [x,r]:rig.rest)if(x!=ha[i]&&under(x,ha[i]))p[x]=by*r;}
+    return true;}
+inline M4 cane_now[2]{M4(1.f),M4(1.f)};inline bool own_canes=false;   // where the canes are held in this picture (right, left), for their trail
 inline void back(){for(auto& [x,m]:kept)x->matWorld=m;kept.clear();}
 inline void pose(){
     if(!kept.empty())back();own_canes=false;
-    ALO* a=dynamic_cast<ALO*>(g_psw?PloPoCurrent(g_psw):nullptr);if(!a||a->Cid()!=COOPCID(0x35))return;
-    float t=0;int kind=OpenDualPoseKind(&t);static float last=0;const float dt=std::clamp(g_clock.tReal-last,0.f,.1f);last=g_clock.tReal;
-    static const bool show=std::getenv("S2COOP_DUALSHOW")!=nullptr;   // tests: every move held still, one after the other
-    if(show){static const std::pair<int,float> all[]={{idle,0},{run,0},{guard,0},{slash_right,0},{slash_right,.07f},{slash_right,.12f},{slash_right,.2f},{slash_left,.12f},{cross,0},{cross,.14f},{cross,.22f},{slam,0},{slam,.09f},{slam,.17f},{slam,.28f},{rise,0},{rise,.09f},{rise,.17f},{rise,.28f},{whirl,.08f},{whirl,.2f},{whirl,.3f},{torpedo_,.3f}};
-        const int i=std::clamp(int((g_clock.tReal-3.f)/.2f),0,int(std::size(all))-1);kind=all[i].first;t=all[i].second;}
-    static Shape cur=ready,from=ready;static int was=none;static float u=1,body=0,only=0;
-    if(kind!=was){from=cur;u=0;was=kind;}u=show?1.f:std::min(1.f,u+dt/.055f);
-    const auto go=[&](float& v,bool on,float in,float out){v=show?float(on):std::clamp(v+(on?dt/in:-dt/out),0.f,1.f);};
-    go(body,kind!=none&&whole(kind),.05f,.14f);go(only,kind==idle||kind==run||kind==guard||kind>=leap,.14f,.08f);
-    const float dive=kind==torpedo_?std::min({1.f,t/.10f,std::max(0.f,(.72f-t)/.12f)}):0.f;
-    static bool rolls=false;if(kind==tumble)rolls=true;else if(rolls&&u>=1.f)rolls=false;if(body<=0&&only<=0&&dive<=0&&!rolls)return;if(!learn(a))return;
-    if(kind!=none&&kind!=torpedo_&&kind!=tumble)cur=between(from,shape(kind,t,g_clock.tReal),ease(u));
-    const M4 g=rig.root->matWorld,inv=glm::inverse(g);Pose now,next;for(const auto& [x,r]:rig.rest)now.emplace(x,inv*x->matWorld);next=now;
-    const auto blend=[&](const Pose& to,float w){for(const auto& [x,m]:to)if(const auto q=next.find(x);q!=next.end())q->second=mix(q->second,m,w);};
-    if(only>0&&rig.by.count(T(4251))){const XF* chest=rig.by[T(4251)];Pose p;const M4 held=now[chest]*glm::inverse(rig.rest[chest]);const V3 mid=(rest_at(28)+rest_at(29))*.5f,to(held*glm::vec4(mid,1.f));
-        static float tight=0;tight=std::clamp(tight+(kind==tuck?dt:-dt)/.08f,0.f,1.f);M4 aim=mix(held,M4(1.f),.72f*(1.f-tight));aim[3]=glm::vec4(to-R3(aim)*mid,1.f);arms(p,cur,held,&aim);   // Sly crouches: the hands stay before and beside him
-        blend(p,ease(only));}
-    if(body>0)blend(figure(cur),ease(body));
-    static float over=0;go(over,kind==tumble,.05f,.10f);
-    if(over>0){static float at=0;if(kind==tumble)at=t;Pose p=figure(curled);const M4 m=turn({0,0,-24},glm::radians(360.f*ease(std::clamp(at/.42f,0.f,1.f))),{0,1,0});for(auto& [x,j]:p)j=m*j;blend(p,ease(over));}
-    if(dive>0)blend(torpedo(t),dive);
-    // Sly's joints, then whatever hangs from a moved joint, on him and on the things he wears
-    std::unordered_set<const XF*> moved;
-    const auto set=[&](XF* x,const M4& w){kept.emplace_back(x,x->matWorld);x->matWorld=w;moved.insert(x);};
-    const auto part=[&](ALO* p){for(auto& w:p->axf){XF* x=w.get();if(!x)continue;if(p==a)if(const auto q=next.find(x);q!=next.end()){set(x,g*q->second);continue;}
-        if(x->pxfRef&&moved.count(x->pxfRef))set(x,x->pxfRef->matWorld*x->mat);}};
-    part(a);
-    std::unordered_set<const ALO*> done{a};
-    for(int round=0;round<3;++round)for(const auto& up:g_psw->aploAll){ALO* p=dynamic_cast<ALO*>(up.get());if(!p||!p->fInWorld||done.count(p)||!p->paloParent||!done.count(p->paloParent))continue;done.insert(p);part(p);}
+    ALO* a=dynamic_cast<ALO*>(g_psw?PloPoCurrent(g_psw):nullptr);if(!a||(a->Cid()!=COOPCID(0x35)&&a->Cid()!=COOPCID(0x36)&&a->Cid()!=COOPCID(0x37)))return;
+    const bool sly=a->Cid()==COOPCID(0x35);float t=0;bool left=false;int kind=sly?OpenDualPoseKind(&t,&left):-1;static float last=0;const float dt=std::clamp(g_clock.tReal-last,0.f,.1f);last=g_clock.tReal;const bool canes=kind>=0;if(!canes)kind=none;
+    static emote::Shape shown;static float act=0;const int doing=emote::now;if(doing)shown=emote::at(doing,emote::since);act=std::clamp(act+(doing?dt/.18f:-dt/.22f),0.f,1.f);if(!canes&&act<=0)return;
+    static const bool show=std::getenv("S2COOP_DUALSHOW")!=nullptr;   // tests: the clips held still, one picture after the other
+    if(show){static constexpr std::pair<int,float> all[]={{none,0},{torpedo_,.1f},{torpedo_,.2f},{torpedo_,.3f},{torpedo_,.4f},{torpedo_,.5f},{torpedo_,.6f},{blow_,.05f},{blow_,.1f},{blow_,.15f},{blow_,.2f},{blow_,.25f},{blow_,.35f},{turn_,.1f},{turn_,.2f},{turn_,.3f},{turn_,.4f},{turn_,.5f}};
+        const int i=std::clamp(int((g_clock.tReal-3.f)/.2f),0,int(std::size(all))*2-1);kind=all[i%std::size(all)].first;t=all[i%std::size(all)].second;left=i>=int(std::size(all));}
+    static int cur=none;static float at_=0,in=0,flip_=0;
+    if(kind!=none){if(kind!=cur||t<at_)in*=.3f;cur=kind;at_=t;in=show?1.f:std::min(1.f,in+dt/blend_in);}else{at_+=dt;in=show?0.f:std::max(0.f,in-dt/blend_out);}
+    flip_=show?float(left):std::clamp(flip_+(left?dt:-dt)/mirror_time,0.f,1.f);
+    if(!learn(a)){static const ALO* told=nullptr;if(told!=a){told=a;std::fprintf(stderr,"[Emote] no skeleton for cid %d: joints %zu left arm %zu\n",a->Cid(),rig.rest.size(),rig.leftarm.size());}}
+    if(static const bool say=std::getenv("S2COOP_TESTEMOTE")!=nullptr;say&&rig.rest.size()){static const ALO* told=nullptr;if(told!=a){told=a;std::fprintf(stderr,"[Rig] cid %d:",a->Cid());std::vector<std::pair<int,V3>> v;for(const auto& [x,r]:rig.rest)v.push_back({x->tag,V3(r[3])});std::sort(v.begin(),v.end(),[](const auto& x,const auto& y){return x.first<y.first;});for(const auto& [t2,q]:v)std::fprintf(stderr," %d(%.0f %.0f %.0f)",t2,q.x,q.y,q.z);std::fputc('\n',stderr);}}
+    if(rig.owner!=a)return;const bool fits=canes&&lay();
+    if((in>0&&fits)||flip_>0||act>0){
+        const M4 g=rig.root->matWorld,inv=glm::inverse(g);Pose now,next;for(const auto& [x,r]:rig.rest)now.emplace(x,inv*x->matWorld);next=now;
+        if(in>0&&fits)for(const auto& [x,m]:figure(cur,at_,now))if(const auto q=next.find(x);q!=next.end())q->second=mix(q->second,m,ease(in));
+        if(flip_>0){M4 f(1.f);f[1][1]=-1.f;const Pose p=next;for(const auto& [x,r]:rig.rest)if(const auto q=rig.partner.find(x);q!=rig.partner.end())next[x]=mix(p.at(x),f*p.at(q->second)*glm::inverse(rig.rest[q->second])*f*r,ease(flip_));}
+        if(act>0){Pose p;if(emote_figure(shown,p,a->Cid()))for(const auto& [x,m]:p)if(const auto q=next.find(x);q!=next.end())q->second=mix(q->second,m,ease(act));}
+        // Sly's joints, then whatever hangs from a moved joint, on him and on the things he wears
+        std::unordered_set<const XF*> moved;
+        const auto set=[&](XF* x,const M4& w){kept.emplace_back(x,x->matWorld);x->matWorld=w;moved.insert(x);};
+        const auto part=[&](ALO* p){for(auto& w:p->axf){XF* x=w.get();if(!x)continue;if(p==a)if(const auto q=next.find(x);q!=next.end()){set(x,g*q->second);continue;}
+            if(x->pxfRef&&moved.count(x->pxfRef))set(x,x->pxfRef->matWorld*x->mat);}};
+        part(a);
+        std::unordered_set<const ALO*> done{a};
+        for(int round=0;round<3;++round)for(const auto& up:g_psw->aploAll){ALO* p=dynamic_cast<ALO*>(up.get());if(!p||!p->fInWorld||done.count(p)||!p->paloParent||!done.count(p->paloParent))continue;done.insert(p);part(p);}
+    }
+    if(!canes)return;
     // the canes as open-sly-presence/adapter.inc puts them in the hands
-    for(const bool left:{false,true}){const auto q=rig.by.find(T(left?13:12));if(q==rig.by.end())return;const float k=.62f,n=left?-1.f:1.f;M4 l(1.f);l[0]={n*k,0,0,0};l[1]={0,k,0,0};l[2]={0,0,n*k,0};l[3]={n*-22.03f*k,-12.87f,left?4.95f:-4.95f,1.f};cane_now[left]=g*next[q->second]*l;}
+    for(const bool l_:{false,true}){const auto q=rig.by.find(T(l_?13:12));if(q==rig.by.end())return;const float k=cane_size,n=l_?-1.f:1.f;M4 l(1.f);l[0]={n*k,0,0,0};l[1]={0,k,0,0};l[2]={0,0,n*k,0};l[3]={n*-22.03f*k,-12.87f,l_?4.95f:-4.95f,1.f};cane_now[l_]=q->second->matWorld*l;}
     own_canes=true;
 }
 // The left hand closes round its cane: the model has a fist for it (group 4131) beside the open hand (3905).
@@ -172,3 +191,5 @@ bool OpenDualTrailMat(ALO* p,glm::mat4* m){
 glm::mat4 OpenDualTrail(const ALO*){return glm::mat4(1.f);}
 void OpenDualPose(){slycoop::dual::pose();}
 void OpenDualPoseBack(){slycoop::dual::back();}
+void OpenEmoteKey(int n){
+    using namespace slycoop::emote;if(!n){if(list)play(chosen);else{list=true;list_until=g_clock.tReal+6.f;}}else if(list&&n<=last)play(n);}

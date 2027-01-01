@@ -10,6 +10,7 @@
 #include <windowsx.h>
 #include "gate.hpp"
 #include "open_rooms.hpp"
+#include "news.hpp"
 #include <shobjidl.h>
 #include <atomic>
 #include <cmath>
@@ -19,8 +20,9 @@
 #include <thread>
 using namespace slylauncher;using namespace Gdiplus;
 namespace {
-constexpr UINT MsgOut=WM_APP+1,MsgDone=WM_APP+2,MsgUnpack=WM_APP+3,MsgRooms=WM_APP+4,MsgNote=WM_APP+5,MsgOther=WM_APP+6,MsgOpen=WM_APP+17;
-enum Id{None,NavPlay,NavHost,NavJoin,NavSettings,NavLog,Quit,Play,Verify,OpenGame,OpenLogs,NewCode,CopyCode,BIso2,BIso3,BInstall,BRoot,PickIso,Start,Fresh,NavOptions,Pick2,Pick3,Debug,Internet,Manual,FindRooms,Room0,Room1,Room2,Everybody,FindOpen,MoreOpen,Open0,Open1,Open2,EditBase=100,OptBack=200,OptNext=300};
+int newer=0;   // a later release, when there is one (news.hpp)
+constexpr UINT MsgOut=WM_APP+1,MsgDone=WM_APP+2,MsgUnpack=WM_APP+3,MsgRooms=WM_APP+4,MsgNote=WM_APP+5,MsgOther=WM_APP+6,MsgOpen=WM_APP+17,MsgNews=WM_APP+18;
+enum Id{None,NavPlay,NavHost,NavJoin,NavSettings,NavLog,Quit,Play,Verify,OpenGame,OpenLogs,NewCode,CopyCode,BIso2,BIso3,BInstall,BRoot,PickIso,Start,Fresh,NavOptions,Pick2,Pick3,Debug,Internet,Manual,FindRooms,Room0,Room1,Room2,Everybody,FindOpen,MoreOpen,Open0,Open1,Open2,GetNew,EditBase=100,OptBack=200,OptNext=300};
 enum class Page{play,host,join,options,settings,log};
 struct Hot{int id;RectF r;};
 HWND win{};HWND eRoom{},eAddr{},ePort{},eName{},eLog{},ePath[4]{};HBRUSH fieldBrush{};HFONT fieldFont{},monoFont{};
@@ -163,7 +165,8 @@ void paint(Graphics& g){
     }
     g.DrawLine(&ln,15.f,h-204,side-15,h-204);
     {const RectF r(8,h-90,side-16,48);if(hover==Quit||focus==Quit)box(g,r,10,C(12,20,40));icon(g,0xE7E8,RectF(20,h-90,28,48),17,Soft);text(g,L"Quit",RectF(58,h-90,120,48),15,Soft);hot(Quit,r);}
-    text(g,L"R29",RectF(21,h-34,60,20),12,Dim);
+    text(g,L"R"+std::to_wstring(news::version),RectF(21,h-34,60,20),12,Dim);
+    if(newer>news::version){const RectF r(58,h-40,side-70,30);box(g,r,15,hover==GetNew||focus==GetNew?C(255,214,90):Gold);text(g,L"R"+std::to_wstring(newer)+L" is out: get it",r,12,C(12,14,20),FontStyleBold,StringAlignmentCenter);hot(GetNew,r);}
     const float x=side+48,rx=w-48-340;
     if(page==Page::play||page==Page::host||page==Page::join){
         const bool ready=!busy;
@@ -213,7 +216,7 @@ void paint(Graphics& g){
         }
         const Color dot=health==2?C(74,214,120):health==3?C(255,110,110):health==1?Gold:C(126,144,186);
         float px=pill(g,x,h-152,!has_iso()?L"ISO needed":health==2?L"Ready to play":health==3?L"Needs attention":health==1?L"Checking":L"Not checked yet",dot,health==2);
-        if(px+130<rx)pill(g,px,h-152,health==2?(game==Game::three?L"Europe v1.00":L"Europe v2.01"):L"SafeHouse 0.5.469",C(126,144,186),false);
+        if(px+130<rx)pill(g,px,h-152,health==2?(game==Game::three?L"Europe v1.00":L"Europe v2.01"):L"SafeHouse",C(126,144,186),false);
         text(g,page==Page::play?info(game).title:page==Page::host?L"Host a room":L"Join a room",RectF(x-3,h-124,rx-x,46),page==Page::play?31.f:29.f,Ink,FontStyleBold);
         W d=note.empty()?(!has_iso()?L"Choose your own "+W(info(game).name)+L" ISO to start. You only need to do this once.":page==Page::play?W(game==Game::three?L"Plays alone, straight in Venice. To play together, use Host a room and Join a room.":L"Plays alone, straight in Paris. To play together, use Host a room and Join a room."):W(manual?(page==Page::host?L"Your friend uses Join a room with this code, address and port, also with \"Connect by address\" on.":L"Use the code, address and port the host gave you. You both need the same game selected."):page==Page::host?L"Keep this window open while you play: it holds the connection to your friends.":L"The right game is chosen for you. Keep this window open while you play.")):note;
         text(g,d,RectF(x,h-76,w-x-48,44),15,health==3&&!note.empty()?C(255,164,164):Soft,FontStyleRegular,StringAlignmentNear,StringAlignmentNear,true);
@@ -305,7 +308,7 @@ void run(bool dry){
         if(way&&s.role==Role::guest)p.plan->environment[L"S2COOP_MOTOR_PORT"]=std::to_wstring(way->local_port());
         const Profile profile(*p.plan);if(!profile.error().empty())return stop(profile.error());
         p.plan->folder=profile.path();p.plan->arguments.push_back(L"--user-dir");p.plan->arguments.push_back(profile.path().native());
-        std::ofstream file(profile.path()/L"coop.log",std::ios::binary);file<<"Sly Co-op R29, "<<(s.game==Game::three?"Sly 3":"Sly 2")<<'\n';
+        std::ofstream file(profile.path()/L"coop.log",std::ios::binary);file<<"Sly Co-op R30, "<<(s.game==Game::three?"Sly 3":"Sly 2")<<'\n';
         // The game prints a lot: keep what helps, and never let the window fall behind.
         auto keep=[&](const std::string& t){
             if(t.starts_with("[Share] guard "))return;
@@ -378,6 +381,7 @@ void act(int id){
     switch(id){
     case NavPlay:go(Page::play);break;case NavHost:go(Page::host);break;case NavJoin:go(Page::join);break;case NavOptions:go(Page::options);break;case NavSettings:go(Page::settings);break;case Pick2:choose(Game::two);break;case Pick3:choose(Game::three);break;case Debug:set_debug();break;case NavLog:go(Page::log);break;
     case Quit:SendMessageW(win,WM_CLOSE,0,0);break;case Play:if(joining){cancel=true;break;}if(has_iso())run(false);else pick(iso_field());break;case Verify:run(true);break;
+    case GetNew:ShellExecuteW(win,L"open",news::page,nullptr,nullptr,SW_SHOWNORMAL);break;
     case OpenGame:open_folder(read_field(ePath[3]));break;case OpenLogs:open_folder(fs::path(read_field(ePath[3]))/L"local"/L"profiles");break;
     case NewCode:SetWindowTextW(eRoom,new_code().c_str());save();break;case CopyCode:if(page==Page::join)paste_code();else copy_code();break;case Manual:manual=!manual;note.clear();if(!manual&&page==Page::host&&code_field().empty())SetWindowTextW(eRoom,new_code().c_str());if(manual&&page==Page::host){const W a=own_address();if(!a.empty())SetWindowTextW(eAddr,a.c_str());}save();layout();break;
     case Internet:internet=!internet;note.clear();save();redraw();break;case FindRooms:find_rooms();break;case FindOpen:find_open();break;case MoreOpen:openAt=openAt+3<openRooms.size()?openAt+3:0;redraw();break;case Open0:case Open1:case Open2:take_open(openAt+std::size_t(id-Open0));break;
@@ -437,6 +441,7 @@ LRESULT CALLBACK proc(HWND h,UINT m,WPARAM w,LPARAM l){
         log(note+L"\n");redraw();return 0;}
     case MsgOther:{const Game g=w==3?Game::three:Game::two;PostMessageW(h,MsgOther+1,0,LPARAM(g));return 0;}
     case MsgOther+1:{if(busy){PostMessageW(h,MsgOther+1,0,l);Sleep(10);return 0;}choose(Game(l));note=L"That room plays "+W(info(game).name)+L", so I switched to it.";if(file(read_field(ePath[iso_field()])))run(false);else{note+=L" Choose your ISO to go on.";redraw();}return 0;}
+    case MsgNews:newer=std::max(newer,int(w));redraw();return 0;
     case WM_APP+20:act(Play);return 0;
     case WM_CLOSE:if(playing&&!joining&&MessageBoxW(h,L"The game is still open. This launcher holds the connection to your friends: if you close it, they lose you. Close?",L"Sly Co-op",MB_YESNO|MB_ICONQUESTION)!=IDYES)return 0;save();DestroyWindow(h);return 0;
     case WM_DESTROY:PostQuitMessage(0);return 0;
@@ -448,11 +453,13 @@ int WINAPI wWinMain(HINSTANCE i,HINSTANCE,PWSTR cmd,int show){
     const W args=cmd;
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);if(FAILED(CoInitializeEx(nullptr,COINIT_APARTMENTTHREADED)))return 1;
     ULONG_PTR token{};GdiplusStartupInput in;if(GdiplusStartup(&token,&in,nullptr)!=Ok)return 1;
-    WNDCLASSEXW c{};c.cbSize=sizeof c;c.style=CS_HREDRAW|CS_VREDRAW;c.lpfnWndProc=proc;c.hInstance=i;c.hCursor=LoadCursorW(nullptr,IDC_ARROW);c.hIcon=c.hIconSm=LoadIconW(i,MAKEINTRESOURCEW(101));c.lpszClassName=L"SlyCoopLauncher2";RegisterClassExW(&c);
+    WNDCLASSEXW c{};c.cbSize=sizeof c;c.style=CS_HREDRAW|CS_VREDRAW;c.lpfnWndProc=proc;c.hInstance=i;c.hCursor=LoadCursorW(nullptr,IDC_ARROW);const auto pic=[&](int n){return static_cast<HICON>(LoadImageW(i,MAKEINTRESOURCEW(101),IMAGE_ICON,GetSystemMetrics(n),GetSystemMetrics(n),LR_SHARED));};c.hIcon=pic(SM_CXICON);c.hIconSm=pic(SM_CXSMICON);c.lpszClassName=L"SlyCoopLauncher2";RegisterClassExW(&c);
     const UINT dpi=GetDpiForSystem();RECT r{0,0,MulDiv(1280,int(dpi),96),MulDiv(780,int(dpi),96)};AdjustWindowRectExForDpi(&r,WS_OVERLAPPEDWINDOW,FALSE,0,dpi);
     HWND h=CreateWindowExW(0,c.lpszClassName,L"Sly Co-op",WS_OVERLAPPEDWINDOW|WS_CLIPCHILDREN,CW_USEDEFAULT,CW_USEDEFAULT,r.right-r.left,r.bottom-r.top,nullptr,nullptr,i,nullptr);
     if(!h)return 1;if(args.find(L"--page=host")!=W::npos)go(Page::host);if(args.find(L"--page=join")!=W::npos)go(Page::join);if(args.find(L"--game=3")!=W::npos)game=Game::three;if(args.find(L"--page=options")!=W::npos)go(Page::options);if(args.find(L"--page=settings")!=W::npos)go(Page::settings);
     ShowWindow(h,show);
+    if(args.find(L"--quiet")==W::npos)std::thread([h]{if(const int n=news::ask())PostMessageW(h,MsgNews,WPARAM(n),0);}).detach();
+    if(const auto q=args.find(L"--newer=");q!=W::npos)newer=_wtoi(args.c_str()+q+8);   // tests
     if(args.find(L"--go")!=W::npos)PostMessageW(h,WM_APP+20,0,0);   // tests: press the big button
     for(MSG m;GetMessageW(&m,nullptr,0,0)>0;){
         if(m.message==WM_KEYDOWN){

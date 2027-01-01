@@ -3,7 +3,7 @@
 To play Sly Co-op, every player needs:
 
 1. **Windows 10 or 11, 64-bit.**
-2. **[SafeHouse](https://github.com/FridiNaTor1/SafeHouse)**, version **0.5.469**. The co-op was made for that version.
+2. **[SafeHouse](https://github.com/FridiNaTor1/SafeHouse)**, version **0.5.469** or **0.6.531**. The co-op was tried with these two.
 3. **Your own legally obtained disc image (ISO)** of the game you want to play, **European** disc:
 
    | Game | Disc |

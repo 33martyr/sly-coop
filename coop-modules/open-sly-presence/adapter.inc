@@ -27,6 +27,7 @@ int OpenAvatarClassifyLocalSurface(const std::vector<uint8_t>& rgba, int dx, int
 #include "coop-shared/smooth_stage.hpp"
 #include <string_view>
 #include "coop-shared/adorn.hpp"
+#include "coop-shared/dual_canes.hpp"
 
 namespace open_sly_presence {
 class Session {
@@ -311,7 +312,7 @@ public:
                 e.afVisible.assign(ng,1);
                 e.fBounds=true;
                 glm::mat4 local(1.0f);
-                const float sc=0.62f;
+                const float sc=slycoop::dual::cane_size;
                 const float sgn=flipLeft?-1.0f:1.0f;
                 local[0]=glm::vec4(sgn*sc,0.0f,0.0f,0.0f);
                 local[1]=glm::vec4(0.0f,sc,0.0f,0.0f);
@@ -360,8 +361,10 @@ public:
                         OpenAvatarHideOid(349);
                         OpenAvatarHideOid(350);
                         const int baseOid=0x7F000000+localSlot*4;
+                        if(slycoop::dual::canes(dualCaneEntries_,handR,handL,baseOid))OpenAvatarBindOidSlot(baseOid,localSlot,350);
+                        else{
                         if(cane316Gs){emit_mini_cane(cane316Gs,handR,false,-22.03f,baseOid+0,localSlot);emit_mini_cane(cane316Gs,handL,true,-22.03f,baseOid+1,localSlot);}
-                        if(cane317Gs){emit_mini_cane(cane317Gs,handR,false,52.56f,baseOid+2,localSlot);emit_mini_cane(cane317Gs,handL,true,52.56f,baseOid+3,localSlot);}
+                        if(cane317Gs){emit_mini_cane(cane317Gs,handR,false,52.56f,baseOid+2,localSlot);emit_mini_cane(cane317Gs,handL,true,52.56f,baseOid+3,localSlot);}}
                         if(motor_)motor_->set_local_dual_canes_proof(true);
                     }
                 }
@@ -386,8 +389,10 @@ public:
                                 if(np->hand_transforms(pHandR,pHandL)){
                                     for(const auto& [ownOid,srcOid]:oids)if(srcOid==349||srcOid==350)OpenAvatarHideOid(ownOid);
                                     const int baseOid=0x7F000000+int(pi)*4;
+                                    if(slycoop::dual::canes(dualCaneEntries_,pHandR,pHandL,baseOid))OpenAvatarBindOidSlot(baseOid,int(pi),350);
+                                    else{
                                     if(cane316Gs){emit_mini_cane(cane316Gs,pHandR,false,-22.03f,baseOid+0,int(pi));emit_mini_cane(cane316Gs,pHandL,true,-22.03f,baseOid+1,int(pi));}
-                                    if(cane317Gs){emit_mini_cane(cane317Gs,pHandR,false,52.56f,baseOid+2,int(pi));emit_mini_cane(cane317Gs,pHandL,true,52.56f,baseOid+3,int(pi));}
+                                    if(cane317Gs){emit_mini_cane(cane317Gs,pHandR,false,52.56f,baseOid+2,int(pi));emit_mini_cane(cane317Gs,pHandL,true,52.56f,baseOid+3,int(pi));}}
                                 }
                             }
                         }
@@ -445,7 +450,7 @@ public:
                             SCENEGLOBSET e;e.oid=synOid;e.pglobset=gs;e.fTransform=true;
                             const std::size_t ng=gs->aglob.size();
                             e.amatGlob.resize(ng,glm::mat4(1.0f));e.aamatBone.resize(ng);e.afVisible.assign(ng,1);e.fBounds=true;
-                            glm::mat4 lc(1.0f);const float sc=0.62f,sgn=flipLeft?-1.0f:1.0f;
+                            glm::mat4 lc(1.0f);const float sc=slycoop::dual::cane_size,sgn=flipLeft?-1.0f:1.0f;
                             lc[0]=glm::vec4(sgn*sc,0.0f,0.0f,0.0f);lc[1]=glm::vec4(0.0f,sc,0.0f,0.0f);lc[2]=glm::vec4(0.0f,0.0f,sgn*sc,0.0f);
                             lc[3]=glm::vec4(sgn*localX*sc,-12.87f,flipLeft?4.95f:-4.95f,1.0f);
                             const glm::mat4 cm=handMat*lc;e.posBounds=glm::vec3(cm[3]);e.sBoundsRadius=std::max(100.0f,gs->sRadius);e.sMRD=100000.0f;
@@ -453,8 +458,10 @@ public:
                             dualCaneEntries_.push_back(std::move(e));OpenAvatarBindOidSlot(synOid,localSlot,350);
                         };
                         const int baseOid=0x7F000000+localSlot*4;
+                        if(slycoop::dual::canes(dualCaneEntries_,handR,handL,baseOid))OpenAvatarBindOidSlot(baseOid,localSlot,350);
+                        else{
                         if(cane316Gs){emit_off(cane316Gs,handR,false,-22.03f,baseOid+0);emit_off(cane316Gs,handL,true,-22.03f,baseOid+1);}
-                        if(cane317Gs){emit_off(cane317Gs,handR,false,52.56f,baseOid+2);emit_off(cane317Gs,handL,true,52.56f,baseOid+3);}
+                        if(cane317Gs){emit_off(cane317Gs,handR,false,52.56f,baseOid+2);emit_off(cane317Gs,handL,true,52.56f,baseOid+3);}}
                         if(motor_)motor_->set_local_dual_canes_proof(true);
                     }
                 }

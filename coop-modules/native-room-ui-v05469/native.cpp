@@ -14,6 +14,7 @@
 #include <GLFW/glfw3.h>
 #include <algorithm>
 #include <string>
+void OpenEmoteKey(int n);   // dual_pose.hpp
 
 namespace slycoop::roomui05469 {
 namespace{
@@ -73,7 +74,9 @@ void NativeRoomUi::filter_pc_input(GLFWwindow* w,bool ordinary_local_play,bool s
     }
     const auto now=own_keys(w);
     const auto current_pad=buttons;
-    if(was_focused_&&!panel_.visible()&&!chat::room.open)builder_keys(w);
+    if(was_focused_&&!panel_.visible()&&!chat::room.open){builder_keys(w);
+        // G: the list of emotes; then a number, or G again for the last one.
+        if(now[GLFW_KEY_G]&&!previous_[GLFW_KEY_G])OpenEmoteKey(0);for(int n=1;n<=9;++n)if(now[unsigned(GLFW_KEY_0+n)]&&!previous_[unsigned(GLFW_KEY_0+n)])OpenEmoteKey(n);}
     if(was_focused_&&!panel_.visible()&&chat_keys(w,now,previous_,chat::room.scoped)){   // typing: the character stands still
         previous_=now;prev_pad_=current_pad;auto still=fence_.filter({buttons,{xl,yl,xr,yr}},true);
         buttons=still.buttons;xl=still.sticks[0];yl=still.sticks[1];xr=still.sticks[2];yr=still.sticks[3];return;
