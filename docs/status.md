@@ -1,8 +1,11 @@
-# What works and what is missing (R32)
+# What works and what is missing (R33)
 
 Everything in the [README](../README.md) works with two or three games on one PC, checked by automatic tests for both games.
 
-New in R32, tried with two and three games on one PC, not yet between two PCs:
+New in R33, tried with two and three games on one PC:
+- Both games: a loading screen with the name of the next map and a tip. It stays as long as the map takes to load, from about one to six seconds here. The launcher shows a tip while the game opens.
+
+From R32, tried with two and three games on one PC, not yet between two PCs:
 - Both games: F4 has a page with every character that can be played on the map. In Sly 3 friends also see the Guru, the Panda King and Penelope.
 - Both games: F4 has a page to travel to another map in free roam. The host's choice takes the room along, a friend's goes to the chat as a wish.
 - Both games: in free roam a player always comes out of the safe house.

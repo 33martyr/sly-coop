@@ -53,6 +53,10 @@ extern bool g_fCoopGuests;   // pcloader.cpp
 #include "savedata.h"
 #include "task.h"
 #include "transition.h"
+#include "gl_backend.h"
+#include "moviegl.h"
+#include "vr.h"
+#include "load_screen.hpp"
 #include <cstdio>
 #include <map>
 #include <unordered_map>
@@ -830,8 +834,8 @@ public:
         if(r.mine.empty()){const char* n=std::getenv("S2COOP_NAME");r.mine=chat::clean(n?n:"",chat::max_name);if(r.mine.empty())r.mine="Player "+std::to_string(self_+1);}
         r.names[self_]=r.mine;
         // One tip for whoever has just joined
-        if(self_&&r.scoped&&!tipped_&&joinAt_==0){tipped_=true;static constexpr const char* tips[]={"Tip: G shows the emotes. A number plays one, G again repeats it.","Tip: F4 opens the room menu: players, colours, options.","Tip: T is for chat. Up and Down show older lines.","Tip: a friend is down in a mission? Stand by them and hold Circle.","Tip: End opens the object builder. Everybody sees what you place.","Tip: three Squares and a Triangle with the dual canes: the spin.","Tip: in PvP, hold L2 to face the nearest friend.","Tip: every character has colours of their own: F4, Customize."};
-            r.add(tips[std::size_t(now/1000)%std::size(tips)],now);}
+        if(self_&&r.scoped&&!tipped_&&joinAt_==0){tipped_=true;
+            r.add(std::string("Tip: ")+tips::next(now/1000),now);}
         slycoop::guard::host_name=r.mine;slycoop::guard::host_game=COOP_SLY3?3:2;   // what the room list shows
         if(now-r.told>=2000&&motor.share_send(chat::encode(h,{chat::Kind::name,1,r.mine})))r.told=now;
         if(static const char* t=std::getenv("S2COOP_TESTSAY");t&&steps_==600)r.out.push_back(chat::clean(t,chat::max_line));   // tests
@@ -849,6 +853,7 @@ public:
         if(static const char* t=std::getenv("S2COOP_TESTPLACE");t){static unsigned n=0;++n;   // tests: "who:NAME@STEP;go:WORLD@STEP"
             for(const char* q=t;q;q=std::strchr(q,';')?std::strchr(q,';')+1:nullptr){char what[40]{};unsigned s=0;if(std::sscanf(q,"who:%39[^@]@%u",what,&s)==2&&s==n){pl::pick=-2;for(std::size_t i=0;i<pl::people.size();++i)if(pl::people[i].name.rfind(what,0)==0)pl::pick=int(i);std::fprintf(stderr,"[Place] test picks %s: %d\n",what,pl::pick);}
                 else if(int w=0;std::sscanf(q,"go:%d@%u",&w,&s)==2&&s==n)for(std::size_t i=0;i<pl::lands.size();++i)if(pl::lands[i].world==w)pl::go=int(i);}}
+        if(loading::since){std::fprintf(stderr,"[Load] took %u ms\n",unsigned(loading::clock()-loading::since));loading::since=0;}
         if(now>=peopleAt_||pl::pick>=0){peopleAt_=now+400;
             std::vector<pl::Who> v;const auto one=[&](const char* name,int c){for(LO* p:sw->mpcidaplo[c])if(auto* a=dynamic_cast<ALO*>(p);a&&a->pglobset&&!a->pglobset->aglob.empty()){v.push_back({name,p->oid,0,calm,p==cur&&looks::wanted==0});return;}v.push_back({std::string(name)+" (not in this map)",0,0,false,false});};
             one("Sly",COOPCID(0x35));one("Bentley",COOPCID(0x37));one("Murray",COOPCID(0x36));

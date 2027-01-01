@@ -11,6 +11,7 @@
 #include "gate.hpp"
 #include "open_rooms.hpp"
 #include "news.hpp"
+#include "../coop-shared/tips.hpp"
 #include <shobjidl.h>
 #include <atomic>
 #include <cmath>
@@ -271,7 +272,7 @@ void run(bool dry){
     if(by_code){W c=code_field();if(c.empty()){if(s.role==Role::host)c=new_code();else if(!dry){note=L"Type or paste your friend's code. It looks like SLY-ABCDE-FGHJK.";health=0;SetFocus(eRoom);redraw();return;}else c=new_code();}   // a check of the files needs no code
         if(s.role==Role::host||!code_field().empty())SetWindowTextW(eRoom,c.c_str());s.room=c;s.address=L"127.0.0.1";s.lan=false;s.port=std::to_wstring(s.role==Role::host?free_port():42950u);}
     else if(s.role!=Role::ui)s.lan=lan=ip_kind(where(s.address).host)!=IP::loopback;
-    cancel=false;save();busy=true;playing=!dry;health=dry?1:health;note=dry?L"Checking the game files…":L"The game is opening. You can minimise this window.";redraw();
+    cancel=false;save();busy=true;playing=!dry;health=dry?1:health;note=dry?W(L"Checking the game files…"):L"The game is opening. You can minimise this window. Tip: "+utf8(slycoop::tips::next(GetTickCount64()));redraw();
     std::thread([s,dry,by_code,listed,to=win]()mutable{
         auto d=std::make_unique<Done>();d->dry=dry;std::string rest;
         auto line=[&](std::string t){auto o=std::make_unique<W>(utf8(t)+L"\n");if(t.find_first_not_of(" \r\n")!=std::string::npos)d->last=utf8(t);if(PostMessageW(to,MsgOut,0,LPARAM(o.get())))o.release();};
@@ -308,7 +309,7 @@ void run(bool dry){
         if(way&&s.role==Role::guest)p.plan->environment[L"S2COOP_MOTOR_PORT"]=std::to_wstring(way->local_port());
         const Profile profile(*p.plan);if(!profile.error().empty())return stop(profile.error());
         p.plan->folder=profile.path();p.plan->arguments.push_back(L"--user-dir");p.plan->arguments.push_back(profile.path().native());
-        std::ofstream file(profile.path()/L"coop.log",std::ios::binary);file<<"Sly Co-op R32, "<<(s.game==Game::three?"Sly 3":"Sly 2")<<'\n';
+        std::ofstream file(profile.path()/L"coop.log",std::ios::binary);file<<"Sly Co-op R33, "<<(s.game==Game::three?"Sly 3":"Sly 2")<<'\n';
         // The game prints a lot: keep what helps, and never let the window fall behind.
         auto keep=[&](const std::string& t){
             if(t.starts_with("[Share] guard "))return;

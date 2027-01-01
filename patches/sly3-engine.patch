@@ -136,7 +136,7 @@ index 23cb011..01a3118 100644
 +}
 +
 diff --git a/Sly3-Release/game.cpp b/Sly3-Release/game.cpp
-index 36552f6..26ce0bc 100644
+index 36552f6..b00c497 100644
 --- a/Sly3-Release/game.cpp
 +++ b/Sly3-Release/game.cpp
 @@ -167,0 +168,3 @@ const char* SzConvertWorldName(int iwrec);   // convert.cpp
@@ -158,36 +158,37 @@ index 36552f6..26ce0bc 100644
 +        coopRoom.frame(psw.get());
 @@ -1283,0 +1295 @@ int RunGame(const GAMEOPTS& go)
 +        coopRoom.before_step(psw.get());
-@@ -1313,0 +1326,2 @@ int RunGame(const GAMEOPTS& go)
+@@ -1313,0 +1326,3 @@ int RunGame(const GAMEOPTS& go)
++            { void OpenLoadScreen(bool); OpenLoadScreen(fWindow); }   // (co-op) coop-shared/load_screen.hpp: where to, and a tip
 +            coopRoom.before_world(psw.get());
 +            { void OpenCmForget(); OpenCmForget(); }   // (co-op, cmworld.cpp)
-@@ -1388,0 +1403 @@ int RunGame(const GAMEOPTS& go)
+@@ -1388,0 +1404 @@ int RunGame(const GAMEOPTS& go)
 +        coopRoom.pad();
-@@ -1396,0 +1412 @@ int RunGame(const GAMEOPTS& go)
+@@ -1396,0 +1413 @@ int RunGame(const GAMEOPTS& go)
 +            coopRoom.paused();
-@@ -2316,0 +2333 @@ int RunGame(const GAMEOPTS& go)
+@@ -2316,0 +2334 @@ int RunGame(const GAMEOPTS& go)
 +        coopRoom.after_step(psw.get());
-@@ -2439 +2456 @@ int RunGame(const GAMEOPTS& go)
+@@ -2439 +2457 @@ int RunGame(const GAMEOPTS& go)
 -                UpdateSceneFromSw(scene, apalo, s_fDrawAllStep ? nullptr : psw.get());
 +                UpdateScenePosed(scene, apalo, s_fDrawAllStep ? nullptr : psw.get());
-@@ -2500 +2517 @@ int RunGame(const GAMEOPTS& go)
+@@ -2500 +2518 @@ int RunGame(const GAMEOPTS& go)
 -                UpdateSceneFromSw(scene, apalo, psw.get());
 +                UpdateScenePosed(scene, apalo, psw.get());
-@@ -2614 +2631 @@ int RunGame(const GAMEOPTS& go)
+@@ -2614 +2632 @@ int RunGame(const GAMEOPTS& go)
 -                UpdateSceneFromSw(scene, apalo, s_fDrawAll0 ? nullptr : psw.get());
 +                UpdateScenePosed(scene, apalo, s_fDrawAll0 ? nullptr : psw.get());
-@@ -2693,0 +2711 @@ int RunGame(const GAMEOPTS& go)
+@@ -2693,0 +2712 @@ int RunGame(const GAMEOPTS& go)
 +            OpenDualPose(); coopRoom.bodies(psw.get(), scene, apalo); OpenDualPoseBack();
-@@ -2775,0 +2794 @@ int RunGame(const GAMEOPTS& go)
+@@ -2775,0 +2795 @@ int RunGame(const GAMEOPTS& go)
 +            coopRoom.camera(cam);
-@@ -3029 +3048 @@ int RunGame(const GAMEOPTS& go)
+@@ -3029 +3049 @@ int RunGame(const GAMEOPTS& go)
 -                    RenderScene(scene, cam, opts);
 +                    coopRoom.scene(scene, cam, opts);
-@@ -3047,0 +3067 @@ int RunGame(const GAMEOPTS& go)
+@@ -3047,0 +3068 @@ int RunGame(const GAMEOPTS& go)
 +                if (!fEyes && !fSplit) coopRoom.labels(cam, g_gl.renderWidth, g_gl.renderHeight);
-@@ -3053,0 +3074 @@ int RunGame(const GAMEOPTS& go)
+@@ -3053,0 +3075 @@ int RunGame(const GAMEOPTS& go)
 +                coopRoom.window(g_gl.renderWidth, g_gl.renderHeight, !fEyes && !fSplit);
-@@ -3192,0 +3214 @@ int RunGame(const GAMEOPTS& go)
+@@ -3192,0 +3215 @@ int RunGame(const GAMEOPTS& go)
 +    coopRoom.before_world(psw.get());
 diff --git a/Sly3-Release/game/task3.cpp b/Sly3-Release/game/task3.cpp
 index 8c7027f..f5e45e9 100644

@@ -159,43 +159,44 @@
 @@ -788,0 +828,2 @@
 +        openMotor.pump(); // heartbeat before menu/debug/cutscene early returns
 +        slycoop::esc05469::before_step(psw.get());
-@@ -810,0 +852,3 @@
+@@ -810,0 +852,4 @@
++            { void OpenLoadScreen(bool); OpenLoadScreen(fWindow); }   // (co-op) coop-shared/load_screen.hpp: where to, and a tip
 +            openMotor.mission_before_world();
 +        openPresence.puppetRetireWorld(psw.get()); // detach before engine destroys old SW
 +            { void OpenCmForget(); OpenCmForget(); }   // (co-op, cmworld.cpp)
-@@ -869,0 +914 @@
+@@ -869,0 +915 @@
 +        openShare.pad();
-@@ -874,0 +920 @@
+@@ -874,0 +921 @@
 +            slycoop::esc05469::pump(slycoop::esc05469::PumpPoint::debug_return);
-@@ -1701,0 +1748,6 @@
+@@ -1701,0 +1749,6 @@
 +        openMotor.step(psw.get(), g_clock.dt);
 +        openMotor.mission_step(psw.get());
 +        openShare.step(openMotor,psw.get());
 +        (void)openWorld.observe_step(openMotor,psw.get(),slycoop::bus05469::steady_ms());
 +        openPresence.puppetPrune(psw.get());
 +        slycoop::esc05469::pump(slycoop::esc05469::PumpPoint::after_step);
-@@ -1821 +1873 @@
+@@ -1821 +1874 @@
 -                UpdateSceneFromSw(scene, apalo, s_fDrawAllStep ? nullptr : psw.get());
 +                UpdateScenePosed(scene, apalo, s_fDrawAllStep ? nullptr : psw.get());
-@@ -1894 +1946 @@
+@@ -1894 +1947 @@
 -                UpdateSceneFromSw(scene, apalo, psw.get());
 +                UpdateScenePosed(scene, apalo, psw.get());
-@@ -2000 +2052 @@
+@@ -2000 +2053 @@
 -                UpdateSceneFromSw(scene, apalo, s_fDrawAll0 ? nullptr : psw.get());
 +                UpdateScenePosed(scene, apalo, s_fDrawAll0 ? nullptr : psw.get());
-@@ -2045,0 +2098 @@
+@@ -2045,0 +2099 @@
 +            OpenDualPose();openPresence.captureAvatars(psw.get(),scene,apalo);OpenDualPoseBack();
-@@ -2084,0 +2138 @@
+@@ -2084,0 +2139 @@
 +            openShare.camera(cam);
-@@ -2191 +2245 @@
+@@ -2191 +2246 @@
 -                else RenderScene(scene, cam, opts);
 +                else openPresence.renderAvatars(scene,cam,opts,!fVr);
-@@ -2196 +2250 @@
+@@ -2196 +2251 @@
 -                if (!fEyes && !fVr) openPresence.draw(cam, g_gl.renderWidth, g_gl.renderHeight);
 +                if (!fEyes && !fVr) { openPresence.draw(cam, g_gl.renderWidth, g_gl.renderHeight); openShare.draw(cam, g_gl.renderWidth, g_gl.renderHeight); }
-@@ -2202,0 +2257 @@
+@@ -2202,0 +2258 @@
 +                openRoomUi.draw(g_gl.renderWidth, g_gl.renderHeight, !fEyes && !fVr);
-@@ -2365,0 +2421 @@
+@@ -2365,0 +2422 @@
 +    openPresence.puppetRetireWorld(psw.get());
 --- a/Sly2-Release/guard.cpp
 +++ b/Sly2-Release/guard.cpp

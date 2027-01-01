@@ -5,9 +5,9 @@
 // is downloaded: the player is shown where to get it.
 #include "gate.hpp"
 namespace slylauncher::news {
-inline constexpr int version=32;   // ours: R32 = v0.32.0
+inline constexpr int version=33;   // ours: R33 = v0.33.0
 inline constexpr const wchar_t* page=L"https://github.com/33martyr/sly-coop/releases/latest";
-// The number in "tag_name": "v0.32.0"; 0 when the answer is something else.
+// The number in "tag_name": "v0.33.0"; 0 when the answer is something else.
 inline int number(const std::string& answer){
     const auto k=answer.find("\"tag_name\"");if(k==std::string::npos)return 0;auto i=answer.find("\"v0.",k);if(i==std::string::npos||i>k+20)return 0;i+=4;int n=0,c=0;
     for(;i<answer.size()&&answer[i]>='0'&&answer[i]<='9'&&c<4;++i,++c)n=n*10+(answer[i]-'0');return c&&i<answer.size()&&answer[i]=='.'?n:0;}
